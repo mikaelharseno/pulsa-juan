@@ -1,6 +1,6 @@
-import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, InputAdornment, MenuItem, Paper, Select, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, MenuItem, Paper, Select, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { isMarketExport, isOtomaxExport, OtomaxExportRow, planOtomaxImport, PRODUCT_TILES, PROVIDERS, readOtomaxExport, SkipReason } from 'pulsa-juan-common';
+import { isMarketExport, isOtomaxExport, OtomaxExportRow, PackageKind, parseKind, planOtomaxImport, PRODUCT_TILES, PROVIDERS, readOtomaxExport, SkipReason } from 'pulsa-juan-common';
 import { useMemo, useState } from 'react';
 
 import { api, errMsg, fmtDate, fmtRp } from '../api';
@@ -14,16 +14,21 @@ type Status = 'NEW' | 'PRICE_CHANGED' | 'DETAILS_CHANGED' | 'UNCHANGED' | 'REACT
 
 interface Rule { fixed: number; percent: number; roundTo: number }
 type CodeType = 'OTOMAX' | 'MARKET';
-interface SheetRow { provider: Provider | null; tile?: string; sku: string; name: string; category: string; description: string; cost: number }
-interface ParsedSheet { name: string; provider: Provider | 'SKIP'; rows: Omit<SheetRow, 'provider'>[]; problem: string | null; market: boolean }
+type Kind = PackageKind | 'NONE';
+/** one product row; blank price cells are left out (= keep the current value) */
+interface SheetRow { provider: Provider | null; tile?: string; sku: string; name: string; category: string; description: string; cost: number | null; agentPrice?: number; commission?: number; kind?: Kind }
+/** `tile` = PRODUCT_TILES key the sheet belongs to (an operator, or e.g. PLN / DANA), or SKIP */
+interface ParsedSheet { name: string; tile: string | 'SKIP'; rows: Omit<SheetRow, 'provider' | 'tile'>[]; problem: string | null; market: boolean }
 interface PreviewRow {
   sku: string; tile: string; provider: Provider | null; name: string; category: string; categoryLabel: string; status: Status;
-  cost: number | null; oldCost: number | null; agentPrice: number | null; oldAgentPrice: number | null; priceLocked: boolean; warnings: string[]; error: string | null;
+  cost: number | null; oldCost: number | null; agentPrice: number | null; oldAgentPrice: number | null;
+  commission: number | null; oldCommission: number | null; kind: PackageKind | null; oldKind: PackageKind | null; warnings: string[]; error: string | null;
 }
+interface ExportRow { operator: string; code: string; name: string; category: string; description: string; hargaModal: number; hargaAgen: number; commission: number; kind: string }
 interface TilePreview { tile: string; provider: Provider | null; label: string; slug: string; categories: number; products: number; marketProducts: number; errors: string[] }
 interface PreviewResult { rows: PreviewRow[]; summary: Record<Status, number>; tiles?: TilePreview[] }
 interface ApplyResult extends PreviewResult { segments: { tile: string; slug: string; published: boolean; version?: number; categories: number }[] }
-interface HistoryRow { id: string; fileName: string; createdAt: string; admin: { name: string; email: string } | null; summary: { counts: Record<Status, number>; rule: Rule; codeType?: CodeType } }
+interface HistoryRow { id: string; fileName: string; createdAt: string; admin: { name: string; email: string } | null; summary: { counts: Record<Status, number>; rule?: Rule; priceChanges?: { agentPrice: number; commission: number }; codeType?: CodeType } }
 
 const FILE_ACCEPT = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
@@ -52,9 +57,15 @@ const STATUS: Record<Status, { label: string; color: 'default' | 'success' | 'wa
 };
 const FILTERS: (Status | 'ALL' | 'CHANGES')[] = ['CHANGES', 'ALL', 'NEW', 'PRICE_CHANGED', 'DETAILS_CHANGED', 'REACTIVATED', 'DEACTIVATED', 'UNCHANGED', 'ERROR'];
 
-/** Sheet name → operator: INDOSAT/IM3/M3, 3ID/TRI/THREE, XL, AXIS, TSEL/TELKOMSEL, SMARTFREN. */
-function detectProvider(sheet: string): Provider | 'SKIP' {
-  const s = sheet.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const KIND_LABEL: Record<PackageKind, string> = { PULSA: 'Pulsa', SMS: 'SMS', TELEPON: 'Telepon' };
+/** columns of the price list, in order ("Unduh data sekarang" writes them; OPERATOR splits a CSV into sheets) */
+const PRICE_LIST_HEADER = ['OPERATOR', 'KODE PRODUK', 'NAMA', 'KATEGORI', 'KET', 'HARGA MODAL', 'HARGA AGEN', 'KOMISI', 'JENIS'];
+
+/** Sheet name → tile: a PRODUCT_TILES key (TELKOMSEL, PLN, DANA, …), or operator names INDOSAT/IM3/M3, 3ID/TRI/THREE, XL, AXIS, TSEL, SMARTFREN. */
+function detectTile(sheet: string): string | 'SKIP' {
+  const key = sheet.trim().toUpperCase();
+  if (PRODUCT_TILES[key]) return key;
+  const s = key.replace(/[^A-Z0-9]/g, '');
   if (/INDOSAT|IM3|^M3|OOREDOO/.test(s)) return 'INDOSAT';
   if (/^3|TRI|THREE/.test(s)) return 'TRI';
   if (/AXIS/.test(s)) return 'AXIS';
@@ -64,30 +75,53 @@ function detectProvider(sheet: string): Provider | 'SKIP' {
   return 'SKIP';
 }
 
-/** Finds the header row by its labels (KODE PRODUK, NAMA, KATEGORI, KET, HARGA) and reads the rows under it. */
+/**
+ * Finds the header row (KODE PRODUK … HARGA MODAL) and reads the rows under it.
+ * Columns are matched by their exact names, so HARGA MODAL is never confused with
+ * HARGA AGEN. Blank HARGA AGEN / KOMISI / JENIS cells keep the product's current value.
+ */
 function parseSheet(name: string, rows: string[][]): ParsedSheet {
-  const norm = (s: string) => s.trim().toUpperCase();
-  const headerIdx = rows.findIndex((r) => r.some((c) => /^KODE/.test(norm(c))) && r.some((c) => /^HARGA/.test(norm(c))));
-  if (headerIdx < 0) return { name, provider: 'SKIP', rows: [], problem: 'Header KODE PRODUK / HARGA tidak ditemukan', market: false };
+  const norm = (s: string) => s.trim().toUpperCase().replace(/\s+/g, ' ');
+  const headerIdx = rows.findIndex((r) => r.some((c) => /^KODE/.test(norm(c))) && r.some((c) => norm(c) === 'HARGA MODAL'));
+  if (headerIdx < 0) return { name, tile: 'SKIP', rows: [], problem: 'Header KODE PRODUK / HARGA MODAL tidak ditemukan', market: false };
   const header = rows[headerIdx].map(norm);
   const col = (re: RegExp) => header.findIndex((h) => re.test(h));
-  const c = { sku: col(/^KODE/), name: col(/^NAMA/), category: col(/^KATEGORI/), description: col(/^(KET|DESKRIPSI)/), cost: col(/^HARGA/) };
-  if (c.name < 0 || c.category < 0) return { name, provider: 'SKIP', rows: [], problem: 'Kolom NAMA / KATEGORI tidak ditemukan', market: false };
+  const c = {
+    sku: col(/^KODE/), name: col(/^NAMA/), category: col(/^KATEGORI/), description: col(/^(KET|DESKRIPSI)/),
+    cost: col(/^HARGA MODAL$/), agentPrice: col(/^HARGA AGEN$/), commission: col(/^KOMISI$/), kind: col(/^JENIS$/),
+  };
+  if (c.name < 0 || c.category < 0) return { name, tile: 'SKIP', rows: [], problem: 'Kolom NAMA / KATEGORI tidak ditemukan', market: false };
   const toInt = (s: string) => (/^\d+(\.\d+)?$/.test(s.trim()) ? Math.round(Number(s)) : Number(s.replace(/[^\d]/g, '')) || 0);
+  const cell = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
+  const optInt = (r: string[], i: number) => (cell(r, i) ? toInt(cell(r, i)) : undefined);
   const parsed = rows
     .slice(headerIdx + 1)
     .filter((r) => (r[c.sku] ?? '').trim())
-    .map((r) => ({
-      sku: r[c.sku].trim(),
-      name: (r[c.name] ?? '').trim(),
-      category: (r[c.category] ?? '').trim() || 'LAINNYA',
-      description: c.description >= 0 ? (r[c.description] ?? '').trim() : '',
-      cost: toInt(r[c.cost] ?? ''),
-    }));
+    .map((r) => {
+      const agentPrice = optInt(r, c.agentPrice);
+      const commission = optInt(r, c.commission);
+      const kind = parseKind(cell(r, c.kind));
+      return {
+        sku: r[c.sku].trim(),
+        name: (r[c.name] ?? '').trim(),
+        category: (r[c.category] ?? '').trim() || 'LAINNYA',
+        description: cell(r, c.description),
+        cost: optInt(r, c.cost) ?? null,
+        ...(agentPrice !== undefined ? { agentPrice } : {}),
+        ...(commission !== undefined ? { commission } : {}),
+        ...(kind !== undefined ? { kind } : {}),
+      };
+    });
   // files from scripts/market-prices/collect.mjs carry a "SUMBER HARGA" column
   const market = header.some((h) => /^SUMBER HARGA/.test(h));
-  return { name, provider: detectProvider(name), rows: parsed, problem: parsed.length ? null : 'Tidak ada baris produk', market };
+  return { name, tile: detectTile(name), rows: parsed, problem: parsed.length ? null : 'Tidak ada baris produk', market };
 }
+
+/** CSV cell: quoted when it holds a comma, quote or line break. */
+const csvCell = (v: string | number) => {
+  const s = String(v ?? '');
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
 
 export default function ProductUpdaterPage() {
   const qc = useQueryClient();
@@ -102,9 +136,6 @@ export default function ProductUpdaterPage() {
   const [groupInclude, setGroupInclude] = useState<Record<string, boolean>>({});
   const [retire, setRetire] = useState<Provider[]>([]);
   const [readError, setReadError] = useState<string | null>(null);
-  const [ruleEdit, setRuleEdit] = useState<Rule | null>(null);
-  const rule = ruleEdit ?? info.data?.rule ?? { fixed: 0, percent: 0, roundTo: 100 };
-  const [overrides, setOverrides] = useState<Record<string, number>>({});
   const [codeType, setCodeType] = useState<CodeType>('OTOMAX');
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('CHANGES');
   const [confirm, setConfirm] = useState(false);
@@ -113,15 +144,29 @@ export default function ProductUpdaterPage() {
   const exportPlan = useMemo(() => (exported ? planOtomaxImport(exported, groupInclude) : null), [exported, groupInclude]);
 
   const payload = useMemo(() => {
-    const rows: (SheetRow & { agentPrice?: number })[] = [];
-    const withOverride = (r: SheetRow) => ({ ...r, ...(overrides[r.sku] ? { agentPrice: overrides[r.sku] } : {}) });
-    if (exportPlan) for (const r of exportPlan.rows) rows.push(withOverride(r));
+    const rows: SheetRow[] = [];
+    if (exportPlan) for (const r of exportPlan.rows) rows.push(r);
     for (const s of sheets ?? []) {
-      if (s.provider === 'SKIP') continue;
-      for (const r of s.rows) rows.push(withOverride({ ...r, provider: s.provider as Provider }));
+      if (s.tile === 'SKIP') continue;
+      const op = PRODUCT_TILES[s.tile]?.operator ?? null;
+      for (const r of s.rows) rows.push(op ? { ...r, provider: op } : { ...r, provider: null, tile: s.tile });
     }
-    return { fileName: fileName || 'upload.xlsx', codeType, rule, rows, retireMarketFor: codeType === 'OTOMAX' ? retire : [] };
-  }, [exportPlan, sheets, fileName, codeType, rule, overrides, retire]);
+    return { fileName: fileName || 'upload.xlsx', codeType, rows, retireMarketFor: codeType === 'OTOMAX' ? retire : [] };
+  }, [exportPlan, sheets, fileName, codeType, retire]);
+
+  const download = useMutation({
+    mutationFn: async () => {
+      const { rows } = (await api.get<{ rows: ExportRow[] }>('/admin/product-updater/export', { params: { codeType } })).data;
+      const lines = [PRICE_LIST_HEADER, ...rows.map((r) => [r.operator, r.code, r.name, r.category, r.description, r.hargaModal, r.hargaAgen, r.commission, r.kind])];
+      const blob = new Blob(['\ufeff' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `daftar-harga-${codeType === 'MARKET' ? 'pasar' : 'otomax'}-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return rows.length;
+    },
+  });
 
   const preview = useMutation({
     mutationFn: async () => (await api.post<PreviewResult>('/admin/product-updater/preview', payload)).data,
@@ -135,7 +180,6 @@ export default function ProductUpdaterPage() {
       setSheets(null);
       setExported(null);
       setRetire([]);
-      setOverrides({});
       qc.invalidateQueries({ queryKey: ['product-updater'] });
       qc.invalidateQueries({ queryKey: ['admin-packages'] });
       qc.invalidateQueries({ queryKey: ['admin-segments'] });
@@ -148,7 +192,6 @@ export default function ProductUpdaterPage() {
     setReadError(null);
     setResult(null);
     preview.reset();
-    setOverrides({});
     try {
       const raw = /\.(csv|tsv|txt)$/i.test(f.name) ? await readCsv(f) : await readXlsx(f);
       setFileName(f.name);
@@ -178,17 +221,19 @@ export default function ProductUpdaterPage() {
   const tileErrors = (preview.data?.tiles ?? []).filter((t) => t.errors.length);
   // tiles that still mix in market products, plus the ones the admin chose to clean up
   const marketTiles = (preview.data?.tiles ?? []).filter((t): t is TilePreview & { provider: Provider } => !!t.provider && (t.marketProducts > 0 || retire.includes(t.provider)));
-  const ruleNum = (k: keyof Rule) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setRuleEdit({ ...rule, [k]: Number(e.target.value) || 0 });
-    preview.reset();
-  };
 
   return (
     <Box>
       <PageHeader
         title="Product Updater"
-        subtitle="Unggah ekspor Produk dari OtomaX (.tsv: Kode, Nama, Provider, Hrg Beli = modal) atau daftar harga .xlsx (satu sheet per operator: KODE PRODUK, NAMA, KATEGORI, KET, harga = modal). Harga agen = modal + margin. Produk tampil di aplikasi sebagai tile (Paket <Operator>, e-wallet, Token PLN, game, voucher) dan diproses otomatis via OtomaX."
+        subtitle="Daftar harga adalah sumber utama Harga Agen dan Komisi default: yang tertulis di file langsung dipakai. Kolom: KODE PRODUK, NAMA, KATEGORI, KET, HARGA MODAL, HARGA AGEN, KOMISI, JENIS (Pulsa / SMS / Telepon), satu sheet per operator / tile (atau kolom OPERATOR di CSV). Sel kosong = nilai produk tetap. Harga & komisi spesial per agen tidak pernah diubah oleh upload. Ekspor Produk OtomaX (.tsv) juga bisa, dengan kolom Harga Agen / Komisi / Jenis opsional."
+        actions={
+          <Button variant="outlined" disabled={download.isPending} onClick={() => download.mutate()}>
+            {download.isPending ? 'Menyiapkan…' : 'Unduh data sekarang'}
+          </Button>
+        }
       />
+      {download.isError && <Alert severity="error" sx={{ mb: 2 }}>{errMsg(download.error)}</Alert>}
 
       <Paper sx={{ p: 2, mb: 2 }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>1. File harga</Typography>
@@ -252,16 +297,16 @@ export default function ProductUpdaterPage() {
         )}
         {sheets && (
           <Table size="small" sx={{ mt: 2, maxWidth: 720 }}>
-            <TableHead><TableRow><TableCell>Sheet</TableCell><TableCell align="right">Produk</TableCell><TableCell>Operator</TableCell><TableCell /></TableRow></TableHead>
+            <TableHead><TableRow><TableCell>Sheet</TableCell><TableCell align="right">Produk</TableCell><TableCell>Operator / tile</TableCell><TableCell /></TableRow></TableHead>
             <TableBody>
               {sheets.map((sh, i) => (
                 <TableRow key={sh.name}>
                   <TableCell><b>{sh.name}</b></TableCell>
                   <TableCell align="right">{sh.rows.length}</TableCell>
                   <TableCell>
-                    <Select size="small" value={sh.provider} disabled={!!sh.problem} onChange={(e) => { setSheets(sheets.map((x, j) => (j === i ? { ...x, provider: e.target.value as Provider | 'SKIP' } : x))); preview.reset(); }}>
+                    <Select size="small" value={sh.tile} disabled={!!sh.problem} onChange={(e) => { setSheets(sheets.map((x, j) => (j === i ? { ...x, tile: e.target.value } : x))); preview.reset(); }}>
                       <MenuItem value="SKIP">Lewati</MenuItem>
-                      {PROVIDERS.map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
+                      {Object.values(PRODUCT_TILES).map((t) => <MenuItem key={t.key} value={t.key}>{t.label}</MenuItem>)}
                     </Select>
                   </TableCell>
                   <TableCell><Typography variant="caption" color="error">{sh.problem}</Typography></TableCell>
@@ -273,16 +318,8 @@ export default function ProductUpdaterPage() {
       </Paper>
 
       <Paper sx={{ p: 2, mb: 2 }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>2. Margin</Typography>
-        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-          <TextField size="small" label="Tambah tetap" type="number" value={rule.fixed} onChange={ruleNum('fixed')} InputProps={{ startAdornment: <InputAdornment position="start">Rp</InputAdornment> }} sx={{ width: 170 }} />
-          <TextField size="small" label="Tambah persen" type="number" value={rule.percent} onChange={ruleNum('percent')} InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }} sx={{ width: 150 }} />
-          <TextField size="small" label="Bulatkan ke atas ke" type="number" value={rule.roundTo} onChange={ruleNum('roundTo')} InputProps={{ startAdornment: <InputAdornment position="start">Rp</InputAdornment> }} sx={{ width: 190 }} />
-          <Typography variant="body2" color="text.secondary">
-            Contoh: modal {fmtRp(8000)} → harga agen <b>{fmtRp(Math.ceil((8000 + rule.fixed + (8000 * rule.percent) / 100) / Math.max(1, rule.roundTo)) * Math.max(1, rule.roundTo))}</b>
-          </Typography>
-        </Box>
-        <Box sx={{ mt: 2, display: 'flex', gap: 1 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>2. Pratinjau &amp; terapkan</Typography>
+        <Box sx={{ display: 'flex', gap: 1 }}>
           <Button variant="contained" disabled={!payload.rows.length || preview.isPending} onClick={() => preview.mutate()}>
             {preview.isPending ? 'Menghitung…' : preview.data ? 'Pratinjau ulang' : 'Pratinjau perubahan'}
           </Button>
@@ -345,7 +382,7 @@ export default function ProductUpdaterPage() {
               <TableHead>
                 <TableRow>
                   <TableCell>Status</TableCell><TableCell>Tile</TableCell><TableCell>Kode</TableCell><TableCell>Nama</TableCell><TableCell>Kategori</TableCell>
-                  <TableCell align="right">Modal</TableCell><TableCell align="right">Harga agen</TableCell><TableCell align="right">Margin</TableCell><TableCell>Catatan</TableCell>
+                  <TableCell align="right">Modal</TableCell><TableCell align="right">Harga agen</TableCell><TableCell align="right">Komisi</TableCell><TableCell>Jenis</TableCell><TableCell align="right">Margin</TableCell><TableCell>Catatan</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -360,47 +397,34 @@ export default function ProductUpdaterPage() {
                       {r.oldCost !== null && r.cost !== null && r.oldCost !== r.cost && <Typography variant="caption" color="text.secondary" sx={{ textDecoration: 'line-through', mr: 0.5 }}>{fmtRp(r.oldCost)}</Typography>}
                       {r.cost !== null ? fmtRp(r.cost) : fmtRp(r.oldCost)}
                     </TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                      {r.status === 'ERROR' || r.status === 'DEACTIVATED' ? (
-                        fmtRp(r.oldAgentPrice)
-                      ) : (
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}><OldNew old={r.oldAgentPrice} now={r.agentPrice} /></TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}><OldNew old={r.oldCommission} now={r.commission} /></TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      {r.status === 'ERROR' || r.status === 'DEACTIVATED' ? (r.oldKind ? KIND_LABEL[r.oldKind] : '') : (
                         <>
-                          {r.oldAgentPrice !== null && r.oldAgentPrice !== r.agentPrice && <Typography variant="caption" color="text.secondary" sx={{ textDecoration: 'line-through', mr: 0.5 }}>{fmtRp(r.oldAgentPrice)}</Typography>}
-                          <TextField
-                            size="small"
-                            type="number"
-                            value={overrides[r.sku] ?? r.agentPrice ?? ''}
-                            onChange={(e) => setOverrides({ ...overrides, [r.sku]: Number(e.target.value) || 0 })}
-                            sx={{ width: 120 }}
-                            inputProps={{ style: { textAlign: 'right' } }}
-                            InputProps={{ startAdornment: r.priceLocked || overrides[r.sku] ? <InputAdornment position="start" title="Harga diset manual">🔒</InputAdornment> : undefined }}
-                          />
+                          {r.oldKind !== r.kind && r.status !== 'NEW' && <Typography variant="caption" color="text.secondary" sx={{ textDecoration: 'line-through', mr: 0.5 }}>{r.oldKind ? KIND_LABEL[r.oldKind] : '—'}</Typography>}
+                          {r.kind ? KIND_LABEL[r.kind] : ''}
                         </>
                       )}
                     </TableCell>
-                    <TableCell align="right">{r.cost !== null && r.agentPrice !== null ? fmtRp((overrides[r.sku] ?? r.agentPrice) - r.cost) : '-'}</TableCell>
+                    <TableCell align="right">{r.cost !== null && r.agentPrice !== null ? fmtRp(r.agentPrice - r.cost) : '-'}</TableCell>
                     <TableCell sx={{ maxWidth: 280 }}>
                       {r.error && <Typography variant="caption" color="error">{r.error}</Typography>}
                       {r.warnings.map((w) => <Typography key={w} variant="caption" color="warning.main" component="div">{w}</Typography>)}
                     </TableCell>
                   </TableRow>
                 ))}
-                {shown.length === 0 && <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>Tidak ada baris</TableCell></TableRow>}
+                {shown.length === 0 && <TableRow><TableCell colSpan={11} align="center" sx={{ py: 4, color: 'text.secondary' }}>Tidak ada baris</TableCell></TableRow>}
               </TableBody>
             </Table>
           </Box>
-          {Object.keys(overrides).length > 0 && (
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', p: 1.5 }}>
-              {Object.keys(overrides).length} harga akan menjadi diset manual (tidak ikut margin di upload berikutnya). Klik Pratinjau ulang untuk menghitung ulang ringkasan.
-            </Typography>
-          )}
         </Paper>
       )}
 
       <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>Riwayat update</Typography>
       <Paper sx={{ overflowX: 'auto' }}>
         <Table size="small">
-          <TableHead><TableRow><TableCell>Waktu</TableCell><TableCell>File</TableCell><TableCell>Admin</TableCell><TableCell>Margin</TableCell><TableCell>Hasil</TableCell></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>Waktu</TableCell><TableCell>File</TableCell><TableCell>Admin</TableCell><TableCell>Harga</TableCell><TableCell>Hasil</TableCell></TableRow></TableHead>
           <TableBody>
             {(info.data?.history ?? []).map((h) => {
               const c = h.summary.counts;
@@ -409,7 +433,11 @@ export default function ProductUpdaterPage() {
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(h.createdAt)}</TableCell>
                   <TableCell>{h.fileName}{h.summary.codeType === 'MARKET' && <Chip size="small" label="pasar" sx={{ ml: 1 }} />}</TableCell>
                   <TableCell>{h.admin?.name ?? '-'}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>+{fmtRp(h.summary.rule.fixed)} +{h.summary.rule.percent}% ↑{fmtRp(h.summary.rule.roundTo)}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    {h.summary.priceChanges
+                      ? `${h.summary.priceChanges.agentPrice} harga agen · ${h.summary.priceChanges.commission} komisi`
+                      : h.summary.rule ? `margin +${fmtRp(h.summary.rule.fixed)} +${h.summary.rule.percent}% ↑${fmtRp(h.summary.rule.roundTo)}` : '-'}
+                  </TableCell>
                   <TableCell>{c.NEW} baru · {c.PRICE_CHANGED} harga · {c.DETAILS_CHANGED} detail · {c.REACTIVATED} aktif lagi · {c.DEACTIVATED} nonaktif{c.ERROR ? ` · ${c.ERROR} error` : ''}</TableCell>
                 </TableRow>
               );
@@ -432,10 +460,21 @@ export default function ProductUpdaterPage() {
         {s && (
           <Typography variant="body2">
             {s.NEW} produk baru, {s.PRICE_CHANGED} harga berubah, {s.DETAILS_CHANGED} detail berubah, {s.REACTIVATED} diaktifkan lagi, {s.DEACTIVATED} dinonaktifkan
-            {s.ERROR ? ` (${s.ERROR} baris error dilewati)` : ''}. Harga baru langsung berlaku di aplikasi, dan tile Paket per operator dipublikasikan ulang bila kategorinya berubah.
+            {s.ERROR ? ` (${s.ERROR} baris error dilewati)` : ''}. Harga agen dan komisi default dari file langsung berlaku di aplikasi (harga &amp; komisi spesial per agen tetap), dan tile dipublikasikan ulang bila kategorinya berubah.
           </Typography>
         )}
       </ConfirmDialog>
     </Box>
+  );
+}
+
+/** old → new rupiah value (old struck through when it changes) */
+function OldNew({ old, now }: { old: number | null; now: number | null }) {
+  if (now === null) return <>{fmtRp(old)}</>;
+  return (
+    <>
+      {old !== null && old !== now && <Typography variant="caption" color="text.secondary" sx={{ textDecoration: 'line-through', mr: 0.5 }}>{fmtRp(old)}</Typography>}
+      {fmtRp(now)}
+    </>
   );
 }

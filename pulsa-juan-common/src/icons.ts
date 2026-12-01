@@ -90,6 +90,23 @@ export const ICONS: Record<string, IconSpec> = {
       { type: 'path', d: 'M30 28 c2 8 8 14 14 14 c1 0 2-1 2-2 l-1-5 c0-1-1-2-2-2 l-3 1 c-3-1-5-3-6-6 l1-3 c0-1-1-2-2-2 l-5-1 c-1 0-2 1-2 2 c0 2 1 3 4 4 z', fill: 'accent' },
     ],
   },
+  sms: {
+    key: 'sms', label: 'SMS', bg: '#E8F1FB', fg: '#2563EB', accent: AMBER,
+    elements: [
+      { type: 'rect', x: 6, y: 9, w: 36, h: 24, rx: 7, fill: 'fg' },
+      { type: 'path', d: 'M13 33 L13 41 L22 33 Z', fill: 'fg' },
+      { type: 'text', text: 'SMS', x: 24, y: 21, size: 11, weight: 800, fill: '#FFFFFF', spacing: 0.5 },
+      { type: 'circle', cx: 39, cy: 10, r: 4.5, fill: 'accent' },
+    ],
+  },
+  telepon: {
+    key: 'telepon', label: 'Telepon', bg: '#E6F6EC', fg: '#16A34A', accent: AMBER,
+    elements: [
+      { type: 'path', d: 'M14 7 c-2 0-4 2-5 4 c-2 4-1 11 5 18 c6 7 13 11 18 10 c3-1 5-3 6-5 c0-1 0-2-1-3 l-6-4 c-1-1-3-1-4 0 l-2 2 c-4-1-9-6-10-10 l2-2 c1-1 1-3 0-4 l-4-6 c-1-1-2-1-3-1 z', fill: 'fg' },
+      { type: 'path', d: 'M29 8 c5 1 9 5 10 10', stroke: 'accent', strokeWidth: 3, linecap: 'round' },
+      { type: 'path', d: 'M28 14 c2 1 4 3 5 5', stroke: 'accent', strokeWidth: 3, linecap: 'round' },
+    ],
+  },
   'token-pln': {
     key: 'token-pln', label: 'Token PLN', bg: '#FFF4DE', fg: AMBER, accent: '#0F172A',
     elements: [{ type: 'path', d: 'M27 4 L11 27 H23 L20 44 L37 20 H25 Z', fill: 'fg' }],

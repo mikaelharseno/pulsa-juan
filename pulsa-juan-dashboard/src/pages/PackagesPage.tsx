@@ -1,4 +1,4 @@
-import { Box, Button, Checkbox, Chip, FormControlLabel, MenuItem, Paper, Select, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Box, Button, Chip, MenuItem, Paper, Select, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PROVIDERS } from 'pulsa-juan-common';
 import { useState } from 'react';
@@ -11,10 +11,8 @@ import { SortableCell, useTableSort } from '../components/sortableTable';
 
 export interface Pkg {
   id: string; code: string; name: string; description: string | null; category: string; provider: string | null; hargaAgen: number; hargaBeli: number;
-  imageUrl: string | null; supplierName: string | null; supplierSku: string | null; isActive: boolean; sortOrder: number; priceLocked: boolean;
+  imageUrl: string | null; supplierName: string | null; supplierSku: string | null; isActive: boolean; sortOrder: number;
 }
-/** supplierName of packages created by the Product Updater (OtomaX codes / market reference) */
-const MANAGED = ['OtomaX', 'Pasar'];
 const EMPTY: Partial<Pkg> = { code: '', name: '', category: '', provider: null, hargaAgen: 0, hargaBeli: 0, imageUrl: null, supplierSku: '', supplierName: '', isActive: true, sortOrder: 0 };
 
 export default function PackagesPage() {
@@ -76,7 +74,7 @@ export default function PackagesPage() {
                 <TableCell>{p.imageUrl && <img src={p.imageUrl} alt="" style={{ width: 24, height: 24, borderRadius: 4, verticalAlign: 'middle', marginRight: 6 }} />}{p.name}</TableCell>
                 <TableCell>{p.category}</TableCell>
                 <TableCell>{p.provider ?? '-'}</TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{p.priceLocked && <span title="Harga diset manual: tidak ikut margin Product Updater">🔒 </span>}{fmtRp(p.hargaAgen)}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{fmtRp(p.hargaAgen)}</TableCell>
                 <TableCell align="right">{fmtRp(p.hargaBeli)}</TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   {p.supplierSku ? <code>{p.supplierSku}</code> : '-'}
@@ -106,8 +104,7 @@ export default function PackagesPage() {
               label="Harga agen (Rp)"
               type="number"
               value={edit.hargaAgen ?? 0}
-              // a hand-set price on an updater-managed package must survive the next sheet upload
-              onChange={(e) => setEdit({ ...edit, hargaAgen: Number(e.target.value), ...(MANAGED.includes(edit.supplierName ?? '') ? { priceLocked: true } : {}) })}
+              onChange={(e) => setEdit({ ...edit, hargaAgen: Number(e.target.value) })}
               size="small"
             />
             <TextField label="Harga beli (Rp)" type="number" value={edit.hargaBeli ?? 0} onChange={(e) => setEdit({ ...edit, hargaBeli: Number(e.target.value) })} size="small" />
@@ -115,13 +112,6 @@ export default function PackagesPage() {
             <TextField label="Urutan" type="number" value={edit.sortOrder ?? 0} onChange={(e) => setEdit({ ...edit, sortOrder: Number(e.target.value) })} size="small" />
             <TextField label="Supplier" value={edit.supplierName ?? ''} onChange={(e) => setEdit({ ...edit, supplierName: e.target.value })} size="small" />
             <TextField label="Kode produk OtomaX" value={edit.supplierSku ?? ''} onChange={(e) => setEdit({ ...edit, supplierSku: e.target.value })} size="small" helperText="terisi = diproses otomatis via OtomaX" />
-            {MANAGED.includes(edit.supplierName ?? '') && (
-              <FormControlLabel
-                sx={{ gridColumn: '1 / -1' }}
-                control={<Checkbox checked={!!edit.priceLocked} onChange={(e) => setEdit({ ...edit, priceLocked: e.target.checked })} />}
-                label="Kunci harga agen (tidak dihitung ulang dari modal + margin saat Product Updater)"
-              />
-            )}
             <TextField label="Deskripsi" value={edit.description ?? ''} onChange={(e) => setEdit({ ...edit, description: e.target.value })} size="small" sx={{ gridColumn: '1 / -1' }} />
             <Box sx={{ gridColumn: '1 / -1', display: 'flex', gap: 2, alignItems: 'center' }}>
               {edit.imageUrl && <img src={edit.imageUrl} alt="" style={{ width: 56, height: 56, borderRadius: 6, objectFit: 'cover' }} />}
