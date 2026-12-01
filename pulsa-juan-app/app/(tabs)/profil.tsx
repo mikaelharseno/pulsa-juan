@@ -2,8 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { formatRp } from 'pulsa-juan-common';
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useClaimCommissions, useCommissions, useMe } from '../../src/api/hooks';
 import { useAuth } from '../../src/auth/useAuth';
@@ -53,6 +53,16 @@ export default function ProfilScreen() {
   const claim = useClaimCommissions();
   const signOut = useAuth((s) => s.signOut);
   const router = useRouter();
+  const [refreshing, setRefreshing] = useState(false);
+  // pull down to reload profile, saldo and commission (no more closing and reopening the app)
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([me.refetch(), commissions.refetch()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   if (me.isLoading) return <Screen title="Profil" back={false}><Loading /></Screen>;
   if (me.isError) return <Screen title="Profil" back={false}><ErrorView message={(me.error as Error).message} onRetry={() => me.refetch()} /></Screen>;
@@ -61,7 +71,10 @@ export default function ProfilScreen() {
 
   return (
     <Screen title="Profil" back={false} padded={false}>
-      <ScrollView contentContainerStyle={{ padding: size.gutter, paddingBottom: 32 }}>
+      <ScrollView
+        contentContainerStyle={{ padding: size.gutter, paddingBottom: 32 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.teal} colors={[colors.teal]} />}
+      >
         {/* ID card */}
         <Card style={{ padding: 0, overflow: 'hidden', marginBottom: 12 }}>
           <View style={styles.idStrip}>

@@ -65,7 +65,7 @@ export default function PulsaRouterScreen() {
         <Button
           title={target ? `Lanjut ke ${target.label}` : 'Lanjut'}
           disabled={!valid || !target}
-          onPress={() => router.replace({ pathname: '/segment/[segmentId]', params: { segmentId: target!.id, phone: normalized } })}
+          onPress={() => router.replace({ pathname: '/segment/[segmentId]', params: { segmentId: target!.id, phone: normalized, ...(self?.openKind ? { kind: self.openKind } : {}) } })}
         />
       </ScrollView>
     </Screen>

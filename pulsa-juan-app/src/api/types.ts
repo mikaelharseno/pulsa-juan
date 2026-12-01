@@ -1,4 +1,4 @@
-import { ConfirmationRow, FlowStep, PackagePublic, PrefixEntry, SegmentTree, TopUpStatus, TransactionStatus, InquiryResult } from 'pulsa-juan-common';
+import { ConfirmationRow, FlowStep, PackageKind, PackagePublic, PrefixEntry, SegmentTree, TopUpStatus, TransactionStatus, InquiryResult } from 'pulsa-juan-common';
 
 export interface AgentProfile {
   id: string;
@@ -113,6 +113,8 @@ export interface SegmentSummary {
   requiresVerification?: boolean;
   /** "Pulsa" tile: ask the number, then open that operator's paket-<operator> tile */
   routeByOperator?: boolean;
+  /** with routeByOperator: start on the operator's chip of this kind (SMS / Telepon / Pulsa tiles) */
+  openKind?: PackageKind | null;
 }
 
 export interface HomeData {

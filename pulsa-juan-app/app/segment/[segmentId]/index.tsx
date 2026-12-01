@@ -8,7 +8,7 @@ import { useFlowStore } from '../../../src/flow/useFlowStore';
 
 /** Entry: load the tree, (re)start the flow session, jump to the root node. */
 export default function SegmentEntry() {
-  const { segmentId, phone } = useLocalSearchParams<{ segmentId: string; phone?: string }>();
+  const { segmentId, phone, kind } = useLocalSearchParams<{ segmentId: string; phone?: string; kind?: string }>();
   const tree = useTree(segmentId);
   const me = useMe();
   const start = useFlowStore((s) => s.start);
@@ -27,6 +27,9 @@ export default function SegmentEntry() {
   // "Plus" service opened by a link or an old screen: identity check first
   if (tree.data!.segment.requiresVerification && me.data && me.data.kycStatus !== 'VERIFIED') return <Redirect href="/verifikasi" />;
   // phone → package type → package: one screen (number on top, types as chips)
-  if (isCompactTree(tree.data!.tree)) return <Redirect href={`/segment/${segmentId}/quick${phone ? `?phone=${encodeURIComponent(phone)}` : ''}` as never} />;
+  if (isCompactTree(tree.data!.tree)) {
+    const q = [phone ? `phone=${encodeURIComponent(phone)}` : '', kind ? `kind=${encodeURIComponent(kind)}` : ''].filter(Boolean).join('&');
+    return <Redirect href={`/segment/${segmentId}/quick${q ? `?${q}` : ''}` as never} />;
+  }
   return <Redirect href={`/segment/${segmentId}/${tree.data!.tree.rootId}`} />;
 }

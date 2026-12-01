@@ -13,7 +13,7 @@ import {
   resolvePackageIds,
   validateStepInput,
 } from 'pulsa-juan-common';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { useAgentConfig, useTree } from '../../../src/api/hooks';
@@ -29,7 +29,8 @@ import { colors, font } from '../../../src/theme';
  * Tapping a package commits all three steps and opens the confirmation.
  */
 export default function QuickPickScreen() {
-  const { segmentId, phone } = useLocalSearchParams<{ segmentId: string; phone?: string }>();
+  // kind: opened from the SMS / Telepon / Pulsa tile → start on the chip of that kind
+  const { segmentId, phone, kind } = useLocalSearchParams<{ segmentId: string; phone?: string; kind?: string }>();
   const router = useRouter();
   const tree = useTree(segmentId);
   const config = useAgentConfig();
@@ -38,6 +39,8 @@ export default function QuickPickScreen() {
   const commit = useFlowStore((s) => s.commit);
   const [raw, setRaw] = useState(phone ?? '');
   const [chip, setChip] = useState<string | null>(null);
+  const chipBar = useRef<ScrollView>(null);
+  const scrolledToKind = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   // fresh prices / packages without leaving the screen (header ↻ or pull down on the list)
   const refresh = async () => {
@@ -83,7 +86,7 @@ export default function QuickPickScreen() {
   if (tree.isError || !data || !root || !state) return <Screen title="Layanan"><ErrorView message={tree.isError ? (tree.error as Error).message : 'Layanan tidak ditemukan'} onRetry={() => tree.refetch()} /></Screen>;
 
   const rows = state.choices?.rows ?? [];
-  const selected = rows.find((r) => r.id === chip) ?? rows[0];
+  const selected = rows.find((r) => r.id === chip) ?? (kind ? rows.find((r) => r.list.kind === kind) : undefined) ?? rows[0];
   const ids = selected ? resolvePackageIds(selected.list, data.packages) : [];
 
   const pickContact = async () => {
@@ -148,9 +151,19 @@ export default function QuickPickScreen() {
           {rows.length > 1 ? 'Pilihan Paket' : selected?.list.title || 'Pilihan Paket'}
         </Text>
         {rows.length > 1 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, minHeight: 60 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" }}>
+          <ScrollView ref={chipBar} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, minHeight: 60 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" }}>
             {rows.map((r) => (
-              <Chip key={r.id} label={r.label} selected={r.id === selected?.id} onPress={() => setChip(r.id)} />
+              <View
+                key={r.id}
+                onLayout={(e) => {
+                  // the chip picked by `kind` may sit off-screen: bring it into view once
+                  if (!kind || scrolledToKind.current || r.id !== selected?.id) return;
+                  scrolledToKind.current = true;
+                  chipBar.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 16), animated: false });
+                }}
+              >
+                <Chip label={r.label} selected={r.id === selected?.id} onPress={() => setChip(r.id)} />
+              </View>
             ))}
           </ScrollView>
         ) : (
