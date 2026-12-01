@@ -2,7 +2,7 @@
   "expo": {
     "name": "Murah Kuota",
     "slug": "pulsa-juan",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": [
@@ -13,7 +13,7 @@
     "newArchEnabled": true,
     "android": {
       "package": "com.murahkuota.agent",
-      "versionCode": 7,
+      "versionCode": 8,
       "adaptiveIcon": {
         "backgroundColor": "#1E9C8F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -43,7 +43,7 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#1E9C8F"
+          "backgroundColor": "#14675E"
         }
       ],
       [
