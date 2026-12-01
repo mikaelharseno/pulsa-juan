@@ -101,6 +101,31 @@ describe('admin pricing sheet', () => {
   });
 });
 
+describe('margin after the upline commission (meeting 26 Nov 2026)', () => {
+  it('each row carries what the picked agent\'s upline earns: its override, else the default; 0 without upline', async () => {
+    const admin = await adminToken();
+    const upline = await registerAgent('Bapak');
+    const child = await registerAgent('Anak', upline.agent.commisionUniqueId);
+    const loner = await registerAgent('Sendiri');
+    const pkg = await prisma.package.findFirstOrThrow({ where: { isActive: true, hargaAgen: { gt: 0 } } });
+    const other = await prisma.package.findFirstOrThrow({ where: { isActive: true, id: { not: pkg.id } } });
+    await setPricing('commission', pkg.id, 120, upline.agent.id);
+
+    const sheet = await request(app).get('/api/admin/pricing').query({ agentId: child.agent.id }).set(auth(admin));
+    expect(sheet.status).toBe(200);
+    expect(sheet.body.upline).toMatchObject({ id: upline.agent.id, name: 'Bapak' });
+    const row = (id: string) => sheet.body.rows.find((r: { id: string }) => r.id === id);
+    expect(row(pkg.id).uplineCommission).toBe(120);
+    expect(row(other.id).uplineCommission).toBe(other.commission);
+
+    const alone = await request(app).get('/api/admin/pricing').query({ agentId: loner.agent.id }).set(auth(admin));
+    expect(alone.body.upline).toBeNull();
+    expect(alone.body.rows[0].uplineCommission).toBe(0);
+    const all = await request(app).get('/api/admin/pricing').set(auth(admin));
+    expect(all.body.rows[0].uplineCommission).toBeNull();
+  });
+});
+
 describe('forced update and Bank Mandiri', () => {
   it('blocks apps below the minimum (and apps without a version) except /config; Mandiri only for 1.3.0+', async () => {
     const admin = await adminToken();
