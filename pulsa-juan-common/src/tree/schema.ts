@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   NodeId,
+  PACKAGE_KINDS,
   PackagePublic,
   PROVIDERS,
   SegmentTree,
@@ -51,6 +52,7 @@ export const packagesListSchema = z.object({
   type: z.literal('PackagesList'),
   source: packagesSourceSchema,
   nextId: nodeIdSchema.nullable(),
+  kind: z.enum(PACKAGE_KINDS).optional(),
 });
 
 const providerSchema = z.enum(PROVIDERS);

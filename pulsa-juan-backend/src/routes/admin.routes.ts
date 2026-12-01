@@ -74,6 +74,7 @@ router.delete('/qris/:id', requireRole('OWNER', 'ADMIN'), c.deleteQris);
 router.post('/uploads', c.postUpload);
 
 router.get('/product-updater', requireRole('OWNER', 'ADMIN'), c.getProductUpdaterInfo);
+router.get('/product-updater/export', requireRole('OWNER', 'ADMIN'), c.getProductUpdaterExport);
 router.post('/product-updater/preview', requireRole('OWNER', 'ADMIN'), c.postProductUpdaterPreview);
 router.post('/product-updater/apply', requireRole('OWNER', 'ADMIN'), c.postProductUpdaterApply);
 

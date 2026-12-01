@@ -42,11 +42,17 @@ export type PackagesSource =
   | { kind: 'IDS'; packageIds: string[] }
   | { kind: 'CATEGORY'; category: string };
 
+export const PACKAGE_KINDS = ['PULSA', 'SMS', 'TELEPON'] as const;
+/** Package type (JENIS in the Product Updater file); the Pulsa / SMS / Telepon tiles open the chip of their kind. */
+export type PackageKind = (typeof PACKAGE_KINDS)[number];
+
 /** List of priced packages; tapping one selects it (priceable). */
 export interface PackagesList extends NodeBase {
   type: 'PackagesList';
   source: PackagesSource;
   nextId: NodeId | null;
+  /** set on generated tile trees from the category's JENIS */
+  kind?: PackageKind;
 }
 
 /** Phone input with provider auto-detect; may branch on the provider. */

@@ -95,6 +95,13 @@ enum Provider {
   SMARTFREN
 }
 
+/// Package type for the Pulsa / SMS / Telepon tiles (JENIS column of the Product Updater file)
+enum PackageKind {
+  PULSA
+  SMS
+  TELEPON
+}
+
 enum CommissionStatus {
   UNCLAIMED
   CLAIMED
@@ -399,6 +406,8 @@ model Segment {
   requiresVerification Boolean @default(false)
   /// "Pulsa" tile: ask the phone number, then continue in that operator's paket-<operator> tile
   routeByOperator    Boolean   @default(false)
+  /// with routeByOperator: open the operator tile on the category of this kind (SMS tile → SMS)
+  openKind           PackageKind?
   maintenanceMessage String?
   draftTree          Json?
   draftUpdatedAt     DateTime?
@@ -446,8 +455,10 @@ model Package {
   supplierName String?
   /// OtomaX product code; set = fulfilled automatically via OtomaX when it is configured
   supplierSku  String?
-  /// true = hargaAgen was set by hand; the Product Updater keeps it instead of cost + margin
+  /// no longer used (meeting 26 Nov 2026: the Product Updater file sets every default price)
   priceLocked  Boolean   @default(false)
+  /// JENIS from the Product Updater file; the category's chip carries it in the tile tree
+  kind         PackageKind?
   isActive     Boolean   @default(true)
   sortOrder    Int       @default(0)
   createdAt    DateTime  @default(now())

@@ -39,7 +39,7 @@ beforeAll(async () => {
     .send({
       fileName: 't.xlsx',
       rule: { fixed: 500, percent: 0, roundTo: 100 },
-      rows: [{ provider: 'INDOSAT', sku: 'DY3', name: '7GB - 1hr', category: 'HARIAN', cost: 8000 }],
+      rows: [{ provider: 'INDOSAT', sku: 'DY3', name: '7GB - 1hr', category: 'HARIAN', cost: 8000, agentPrice: 8500 }],
     });
 });
 afterAll(async () => {

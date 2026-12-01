@@ -1,4 +1,5 @@
 import {
+  PACKAGE_KINDS,
   hasBlockingErrors,
   outgoingIds,
   SegmentTree,
@@ -29,6 +30,8 @@ export const segmentSchema = z.object({
   maintenanceMessage: z.string().trim().max(200).optional().nullable(),
   requiresVerification: z.boolean().optional(),
   routeByOperator: z.boolean().optional(),
+  /** with routeByOperator: open the operator tile on the chip of this kind */
+  openKind: z.enum(PACKAGE_KINDS).nullable().optional(),
 });
 
 export const reorderSchema = z.object({ ids: z.array(z.string()).min(1) });
@@ -47,7 +50,7 @@ export async function listSegmentsForAgent() {
     // an operator-router tile ("Pulsa") has no tree of its own: the app asks the number and opens paket-<operator>
     where: { isActive: true, OR: [{ publishedVersionId: { not: null } }, { routeByOperator: true }] },
     orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-    select: { id: true, slug: true, label: true, iconUrl: true, groupLabel: true, badge: true, maintenanceMessage: true, requiresVerification: true, routeByOperator: true },
+    select: { id: true, slug: true, label: true, iconUrl: true, groupLabel: true, badge: true, maintenanceMessage: true, requiresVerification: true, routeByOperator: true, openKind: true },
   });
   // Plus off: the app shows no badge and no verification redirect
   if (!PLUS_ENABLED) for (const row of rows) row.requiresVerification = false;

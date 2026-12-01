@@ -1,5 +1,5 @@
 import { PRODUCT_TILES } from './productTiles';
-import { Provider, PROVIDERS } from './tree/types';
+import { PackageKind, Provider, PROVIDERS } from './tree/types';
 
 // OtomaX "Produk" export (TSV: Aktif, Kode, Nama, Provider, ..., Nominal, Hrg Beli,
 // Hrg Jual, Kosong, Gangguan, ...) → Product Updater rows. "Provider" in the export
@@ -22,6 +22,10 @@ export interface OtomaxExportRow {
   /** optional Kategori / Ket columns (market files); otherwise derived from the name */
   category?: string;
   description?: string;
+  /** optional price-list columns (HARGA AGEN, KOMISI, JENIS) added to the export by hand */
+  agentPrice?: number;
+  commission?: number;
+  kind?: PackageKind | 'NONE';
 }
 
 export type OtomaxGroupKind = 'PULSA' | 'DATA' | 'OTHER';
@@ -117,6 +121,19 @@ export function otomaxGroupMapping(group: string): OtomaxGroupMapping | null {
 }
 
 /** True when the header row is an OtomaX product export. */
+/**
+ * JENIS cell → kind. Blank = keep the product's current kind (undefined);
+ * "-" / "KOSONG" / "LAINNYA" = clear it ('NONE').
+ */
+export function parseKind(cell: string): PackageKind | 'NONE' | undefined {
+  const v = cell.trim().toUpperCase();
+  if (!v) return undefined;
+  if (v === 'PULSA') return 'PULSA';
+  if (v === 'SMS') return 'SMS';
+  if (v === 'TELEPON' || v === 'TELP' || v === 'NELPON') return 'TELEPON';
+  return 'NONE';
+}
+
 export function isOtomaxExport(header: string[]) {
   const h = header.map((c) => clean(c).toUpperCase());
   return ['KODE', 'NAMA', 'PROVIDER', 'HRG BELI'].every((c) => h.includes(c));
@@ -136,6 +153,11 @@ export function readOtomaxExport(rows: string[][]): OtomaxExportRow[] {
     active: col('AKTIF'), code: col('KODE'), name: col('NAMA'), group: col('PROVIDER'), nominal: col('NOMINAL'),
     beli: col('HRG BELI'), jual: col('HRG JUAL'), kosong: col('KOSONG'), gangguan: col('GANGGUAN'),
     category: col('KATEGORI'), description: h.findIndex((x) => x === 'KET' || x === 'KETERANGAN'),
+    agentPrice: col('HARGA AGEN'), commission: col('KOMISI'), kind: col('JENIS'),
+  };
+  const optNum = (r: string[], i: number) => {
+    const v = i >= 0 ? clean(r[i] ?? '') : '';
+    return v ? num(v) : undefined;
   };
   const opt = (r: string[], i: number) => (i >= 0 ? clean(r[i] ?? '') || undefined : undefined);
   const flag = (r: string[], i: number) => i >= 0 && clean(r[i] ?? '') === '1';
@@ -153,6 +175,9 @@ export function readOtomaxExport(rows: string[][]): OtomaxExportRow[] {
       unavailable: flag(r, c.kosong) || flag(r, c.gangguan),
       category: opt(r, c.category),
       description: opt(r, c.description),
+      agentPrice: optNum(r, c.agentPrice),
+      commission: optNum(r, c.commission),
+      kind: parseKind(c.kind >= 0 ? r[c.kind] ?? '' : ''),
     }));
 }
 
@@ -194,6 +219,9 @@ export interface OtomaxImportRow {
   category: string;
   description: string;
   cost: number;
+  agentPrice?: number;
+  commission?: number;
+  kind?: PackageKind | 'NONE';
 }
 
 export interface OtomaxGroupSummary {
@@ -245,6 +273,9 @@ export function planOtomaxImport(rows: OtomaxExportRow[], include: Record<string
       category: r.category ?? otomaxCategory(mapping, name),
       description: r.description ?? '',
       cost: r.hargaBeli,
+      agentPrice: r.agentPrice,
+      commission: r.commission,
+      kind: r.kind,
       order,
       group: r.group,
       nominal: r.nominal,
@@ -275,6 +306,11 @@ export function planOtomaxImport(rows: OtomaxExportRow[], include: Record<string
       (a.fromFile && b.fromFile ? 0 : a.cost - b.cost) ||
       a.order - b.order,
   );
-  const importRows: OtomaxImportRow[] = picked.map(({ provider, tile, sku, name, category, description, cost }) => ({ provider, tile, sku, name, category, description, cost }));
+  const importRows: OtomaxImportRow[] = picked.map(({ provider, tile, sku, name, category, description, cost, agentPrice, commission, kind }) => ({
+    provider, tile, sku, name, category, description, cost,
+    ...(agentPrice !== undefined ? { agentPrice } : {}),
+    ...(commission !== undefined ? { commission } : {}),
+    ...(kind !== undefined ? { kind } : {}),
+  }));
   return { rows: importRows, groups: [...groups.values()] };
 }

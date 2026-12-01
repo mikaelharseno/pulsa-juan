@@ -251,6 +251,10 @@ export const postUpload = asyncHandler(async (req: Request, res: Response) => {
 export const getProductUpdaterInfo = asyncHandler(async (_req: Request, res: Response) => {
   res.json({ rule: await updater.currentRule(), history: await updater.listUpdates() });
 });
+export const getProductUpdaterExport = asyncHandler(async (req: Request, res: Response) => {
+  const { codeType } = parse(updater.exportQuerySchema, req.query);
+  res.json(await updater.exportPriceList(codeType));
+});
 export const postProductUpdaterPreview = asyncHandler(async (req: Request, res: Response) => {
   res.json(await updater.previewUpdate(parse(updater.updaterSchema, req.body)));
 });

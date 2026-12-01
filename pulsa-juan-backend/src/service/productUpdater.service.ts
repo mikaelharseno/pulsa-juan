@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { formatRp, PRODUCT_TILES, ProductTile, PROVIDERS, SegmentTree, TreeNode, validateTreeStructure } from 'pulsa-juan-common';
+import { formatRp, PACKAGE_KINDS, PackageKind, PRODUCT_TILES, ProductTile, PROVIDERS, SegmentTree, TreeNode, validateTreeStructure } from 'pulsa-juan-common';
 import { z } from 'zod';
 
 import { Package, Prisma, Provider } from '../../prisma/generated';
@@ -8,9 +8,12 @@ import { badRequest } from '../lib/errors';
 import { audit } from './audit.service';
 import { createSegment, publishSegment, saveDraft } from './segment.service';
 
-// Product Updater: an OtomaX price sheet (one sheet per operator: KODE PRODUK,
-// NAMA, KATEGORI, KET, harga = our cost) becomes Packages priced at
-// cost + margin, plus one app tile per PRODUCT_TILES entry ("Paket <Operator>",
+// Product Updater: the price list (one sheet per tile: KODE PRODUK, NAMA,
+// KATEGORI, KET, HARGA MODAL, HARGA AGEN, KOMISI, JENIS) becomes Packages.
+// Since the 26 Nov 2026 meeting the file is the single source of the default
+// prices: HARGA AGEN and KOMISI are applied as written (no margin rule, no
+// "locked" prices); a blank cell keeps the product's current value. Per-agent
+// special prices (AgentPackageOverride) are never touched. Plus one app tile per PRODUCT_TILES entry ("Paket <Operator>",
 // DANA, Token PLN, Mobile Legends, ...) whose tree is regenerated from the
 // active categories. A tile owns the packages of its operator, or (non-operator
 // tiles) the provider-less packages whose category starts with "<TILE>_".
@@ -43,8 +46,14 @@ const rowSchema = z.object({
   // raw KATEGORI text; the stored category key is shortened to 60 by categoryKey()
   category: z.string().trim().min(1).max(200),
   description: z.string().trim().max(1000).optional().nullable(),
-  cost: z.number().int(),
-  agentPrice: z.number().int().positive().optional().nullable(),
+  /** HARGA MODAL; blank (null / 0) keeps an existing product's cost */
+  cost: z.number().int().min(0).nullable().optional(),
+  /** HARGA AGEN; blank keeps the current price, a new product needs one */
+  agentPrice: z.number().int().min(0).optional().nullable(),
+  /** KOMISI; blank keeps the current commission (new products: Rp 25) */
+  commission: z.number().int().min(0).max(100_000_000).optional().nullable(),
+  /** JENIS; blank keeps the current kind, NONE clears it */
+  kind: z.enum([...PACKAGE_KINDS, 'NONE']).optional().nullable(),
 });
 
 export const updaterSchema = z.object({
@@ -57,7 +66,8 @@ export const updaterSchema = z.object({
   codeType: z.enum(['OTOMAX', 'MARKET']).default('OTOMAX'),
   /** OTOMAX imports only: operators whose market (PSR-) products are hidden now that OtomaX sells them */
   retireMarketFor: z.array(z.enum(PROVIDERS)).max(PROVIDERS.length).default([]),
-  rule: ruleSchema,
+  /** no longer used: prices come from the file (kept so older dashboards still validate) */
+  rule: ruleSchema.optional(),
   rows: z
     .array(rowSchema)
     .min(1)
@@ -82,17 +92,17 @@ export interface PreviewRow {
   oldCost: number | null;
   agentPrice: number | null;
   oldAgentPrice: number | null;
-  priceLocked: boolean;
+  commission: number | null;
+  oldCommission: number | null;
+  kind: PackageKind | null;
+  oldKind: PackageKind | null;
   warnings: string[];
   error: string | null;
 }
 
 const SKU_RE = /^[A-Za-z0-9_.-]+$/;
-
-export function agentPriceFor(cost: number, rule: PriceRule) {
-  const raw = cost + rule.fixed + (cost * rule.percent) / 100;
-  return Math.ceil(raw / rule.roundTo) * rule.roundTo;
-}
+/** Package.commission's column default */
+const DEFAULT_COMMISSION = 25;
 
 /** `s` cut to `max` chars with a short stable hash suffix when it is longer (keeps ids unique). */
 function fit(s: string, max: number) {
@@ -190,11 +200,14 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       category,
       categoryLabel: label,
       status: 'ERROR',
-      cost: r.cost,
+      cost: r.cost ?? null,
       oldCost: existing?.hargaBeli ?? null,
       agentPrice: null,
       oldAgentPrice: existing?.hargaAgen ?? null,
-      priceLocked: existing?.priceLocked ?? false,
+      commission: null,
+      oldCommission: existing?.commission ?? null,
+      kind: null,
+      oldKind: existing?.kind ?? null,
       warnings: [],
       error: null,
     };
@@ -208,17 +221,23 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       rows.push({ ...base, error: 'Kode produk hanya boleh huruf/angka/_-. (maks. 40 karakter)' });
       continue;
     }
-    if (r.cost <= 0) {
-      rows.push({ ...base, error: 'Harga kosong / tidak valid' });
-      continue;
-    }
     if (existing && existing.supplierName !== supplier) {
       rows.push({ ...base, error: `Kode sudah dipakai paket lain (${existing.name})` });
       continue;
     }
-
-    const locked = r.agentPrice ? true : existing?.priceLocked ?? false;
-    const agentPrice = r.agentPrice ?? (locked && existing ? existing.hargaAgen : agentPriceFor(r.cost, input.rule));
+    // blank cells keep what the product has; a new product needs modal and harga agen
+    const cost = r.cost || existing?.hargaBeli || 0;
+    if (cost <= 0) {
+      rows.push({ ...base, error: existing ? 'Harga modal tidak valid' : 'Harga modal kosong (produk baru)' });
+      continue;
+    }
+    const agentPrice = r.agentPrice || existing?.hargaAgen || 0;
+    if (agentPrice <= 0) {
+      rows.push({ ...base, cost, error: 'Harga agen kosong (produk baru)' });
+      continue;
+    }
+    const commission = r.commission ?? existing?.commission ?? DEFAULT_COMMISSION;
+    const kind: PackageKind | null = r.kind === 'NONE' ? null : r.kind ?? existing?.kind ?? null;
     sortByTile[tile.key] = (sortByTile[tile.key] ?? 0) + 1;
     const data: Prisma.PackageCreateInput = {
       code,
@@ -227,32 +246,46 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       category,
       provider,
       hargaAgen: agentPrice,
-      hargaBeli: r.cost,
+      hargaBeli: cost,
+      commission,
+      kind,
       supplierName: supplier,
       // market products keep an OtomaX code an admin assigned later (that switches them to automatic)
       supplierSku: market ? existing?.supplierSku ?? null : r.sku,
-      priceLocked: locked,
       isActive: true,
       sortOrder: sortByTile[tile.key],
     };
 
     let status: RowStatus = 'NEW';
     if (existing) {
-      const priceChanged = existing.hargaBeli !== r.cost || existing.hargaAgen !== agentPrice;
+      const priceChanged = existing.hargaBeli !== cost || existing.hargaAgen !== agentPrice || existing.commission !== commission;
       const detailsChanged =
         existing.name !== data.name ||
         (existing.description ?? null) !== data.description ||
         existing.category !== category ||
         existing.provider !== provider ||
-        existing.sortOrder !== data.sortOrder ||
-        existing.priceLocked !== locked;
+        (existing.kind ?? null) !== kind;
+      // the new position (sortOrder) is saved too, but renumbering alone is not reported as a change
       status = !existing.isActive ? 'REACTIVATED' : priceChanged ? 'PRICE_CHANGED' : detailsChanged ? 'DETAILS_CHANGED' : 'UNCHANGED';
     }
     const warnings: string[] = [];
-    if (agentPrice <= r.cost) warnings.push(`Harga agen ${formatRp(agentPrice)} tidak di atas modal ${formatRp(r.cost)}`);
-    if (locked && !r.agentPrice) warnings.push('Harga terkunci (diatur manual), tidak ikut margin');
-    rows.push({ ...base, status, agentPrice, priceLocked: locked, warnings });
+    if (agentPrice <= cost) warnings.push(`Harga agen ${formatRp(agentPrice)} tidak di atas modal ${formatRp(cost)}`);
+    else if (agentPrice - cost < commission) warnings.push(`Margin ${formatRp(agentPrice - cost)} lebih kecil dari komisi ${formatRp(commission)}`);
+    rows.push({ ...base, status, cost, agentPrice, commission, kind, warnings });
     upserts.push({ existing, tile: tile.key, data });
+  }
+
+  // one JENIS per category: the chip in the app carries one kind
+  const kindsByCategory = new Map<string, Set<PackageKind>>();
+  for (const u of upserts) {
+    const k = u.data.kind as PackageKind | null | undefined;
+    if (!k) continue;
+    if (!kindsByCategory.has(u.data.category)) kindsByCategory.set(u.data.category, new Set());
+    kindsByCategory.get(u.data.category)!.add(k);
+  }
+  for (const r of rows) {
+    const kinds = kindsByCategory.get(r.category);
+    if (kinds && kinds.size > 1) r.warnings.push(`Jenis berbeda dalam satu kategori (${[...kinds].join(', ')}): kategori memakai jenis yang paling banyak`);
   }
 
   const deactivate = existingRows.filter(
@@ -274,12 +307,24 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       oldCost: p.hargaBeli,
       agentPrice: null,
       oldAgentPrice: p.hargaAgen,
-      priceLocked: p.priceLocked,
+      commission: null,
+      oldCommission: p.commission,
+      kind: null,
+      oldKind: p.kind,
       warnings: [p.supplierName === supplier ? 'Tidak ada di file: disembunyikan dari aplikasi' : 'Produk pasar (manual) diganti produk OtomaX'],
       error: null,
     });
   }
   return { rows, upserts, deactivate, tiles, categoryLabels };
+}
+
+/** How many default prices / commissions the upload changes (history + audit). */
+function priceChanges(rows: PreviewRow[]) {
+  const live = rows.filter((r) => r.status !== 'ERROR' && r.status !== 'DEACTIVATED');
+  return {
+    agentPrice: live.filter((r) => r.oldAgentPrice !== null && r.agentPrice !== r.oldAgentPrice).length,
+    commission: live.filter((r) => r.oldCommission !== null && r.commission !== r.oldCommission).length,
+  };
 }
 
 function summarize(rows: PreviewRow[]) {
@@ -300,6 +345,8 @@ interface TileCategory {
   label: string;
   count: number;
   minPrice: number;
+  /** the JENIS most of its products have */
+  kind: PackageKind | null;
 }
 
 /** Tree text fields are capped at 80 chars. */
@@ -374,22 +421,33 @@ export function buildTileTree(t: ProductTile, categories: TileCategory[]): Segme
       title: clip(single ? t.label : `${t.brand} · ${c.label}`),
       source: { kind: 'CATEGORY', category: c.key },
       nextId: null,
+      ...(c.kind ? { kind: c.kind } : {}),
     };
   }
   return { schemaVersion: 1, rootId: input.id, nodes } as SegmentTree;
 }
 
 /** Active packages (sorted) → tile categories in first-appearance order. */
-function groupCategories(t: ProductTile, pkgs: { category: string; hargaAgen: number }[], labels: Record<string, string>): TileCategory[] {
+function groupCategories(t: ProductTile, pkgs: { category: string; hargaAgen: number; kind?: PackageKind | null }[], labels: Record<string, string>): TileCategory[] {
   const categories: TileCategory[] = [];
+  const votes = new Map<string, Map<PackageKind, number>>();
   for (const p of pkgs) {
     let c = categories.find((x) => x.key === p.category);
     if (!c) {
-      c = { key: p.category, label: labels[p.category] ?? categoryLabel(p.category.replace(`${t.key}_`, '').replace(/_/g, ' ')), count: 0, minPrice: p.hargaAgen };
+      c = { key: p.category, label: labels[p.category] ?? categoryLabel(p.category.replace(`${t.key}_`, '').replace(/_/g, ' ')), count: 0, minPrice: p.hargaAgen, kind: null };
       categories.push(c);
     }
     c.count++;
     c.minPrice = Math.min(c.minPrice, p.hargaAgen);
+    if (p.kind) {
+      if (!votes.has(c.key)) votes.set(c.key, new Map());
+      const v = votes.get(c.key)!;
+      v.set(p.kind, (v.get(p.kind) ?? 0) + 1);
+    }
+  }
+  for (const c of categories) {
+    const v = votes.get(c.key);
+    if (v) c.kind = [...v.entries()].sort((a, b) => b[1] - a[1])[0][0];
   }
   return categories;
 }
@@ -421,13 +479,13 @@ async function projectTiles(p: Planned) {
   for (const t of p.tiles) {
     const current = await prisma.package.findMany({
       where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true },
-      select: { code: true, category: true, hargaAgen: true, sortOrder: true, supplierName: true },
+      select: { code: true, category: true, hargaAgen: true, sortOrder: true, supplierName: true, kind: true },
     });
     const byCode = new Map(current.map((c) => [c.code, c]));
     for (const d of p.deactivate) byCode.delete(d.code);
     for (const u of p.upserts) {
       if (u.tile !== t.key) continue;
-      byCode.set(u.data.code, { code: u.data.code, category: u.data.category, hargaAgen: u.data.hargaAgen, sortOrder: u.data.sortOrder ?? 0, supplierName: u.data.supplierName ?? null });
+      byCode.set(u.data.code, { code: u.data.code, category: u.data.category, hargaAgen: u.data.hargaAgen, sortOrder: u.data.sortOrder ?? 0, supplierName: u.data.supplierName ?? null, kind: (u.data.kind as PackageKind | null | undefined) ?? null });
     }
     const pkgs = [...byCode.values()].sort((a, b) => a.sortOrder - b.sortOrder);
     const segment = await prisma.segment.findUnique({ where: { slug: t.slug }, include: { publishedVersion: true } });
@@ -460,7 +518,7 @@ async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: 
   const active = await prisma.package.findMany({
     where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true },
     orderBy: { sortOrder: 'asc' },
-    select: { category: true, hargaAgen: true },
+    select: { category: true, hargaAgen: true, kind: true },
   });
   const slug = t.slug;
   const tile = t.key;
@@ -500,19 +558,15 @@ export async function applyUpdate(adminId: string, input: UpdaterInput) {
     if (p.deactivate.length) {
       await tx.package.updateMany({ where: { id: { in: p.deactivate.map((d) => d.id) } }, data: { isActive: false } });
     }
-    await tx.storeConfig.update({
-      where: { id: 'singleton' },
-      data: { productMarginFixed: input.rule.fixed, productMarginPercent: input.rule.percent, productPriceRoundTo: input.rule.roundTo },
-    });
   }, { timeout: 60_000 });
 
   const segments = [];
   for (const t of p.tiles) segments.push(await syncTileSegment(adminId, t, p.categoryLabels));
 
   const record = await prisma.productUpdate.create({
-    data: { adminId, fileName: input.fileName, summary: { counts: summary, rule: input.rule, codeType: input.codeType, tiles: p.tiles.map((t) => t.key), retireMarketFor: input.retireMarketFor, segments } as Prisma.InputJsonValue },
+    data: { adminId, fileName: input.fileName, summary: { counts: summary, priceChanges: priceChanges(p.rows), codeType: input.codeType, tiles: p.tiles.map((t) => t.key), retireMarketFor: input.retireMarketFor, segments } as Prisma.InputJsonValue },
   });
-  await audit(adminId, 'PRODUCT_UPDATE', 'ProductUpdate', record.id, { fileName: input.fileName, counts: summary });
+  await audit(adminId, 'PRODUCT_UPDATE', 'ProductUpdate', record.id, { fileName: input.fileName, counts: summary, priceChanges: priceChanges(p.rows) });
   return { id: record.id, rows: p.rows, summary, segments };
 }
 
@@ -526,4 +580,57 @@ export async function listUpdates() {
 export async function currentRule(): Promise<PriceRule> {
   const c = await prisma.storeConfig.findUnique({ where: { id: 'singleton' } });
   return { fixed: c?.productMarginFixed ?? 0, percent: c?.productMarginPercent ?? 0, roundTo: c?.productPriceRoundTo ?? 100 };
+}
+
+/** The tile a stored package belongs to (operator, else the longest tile key its category starts with). */
+function tileOfPackage(p: { provider: Provider | null; category: string }): ProductTile | null {
+  if (p.provider) return PRODUCT_TILES[p.provider] ?? null;
+  const keys = Object.keys(PRODUCT_TILES).filter((k) => !PRODUCT_TILES[k].operator && p.category.startsWith(`${k}_`));
+  return keys.length ? PRODUCT_TILES[keys.sort((a, b) => b.length - a.length)[0]] : null;
+}
+
+export const exportQuerySchema = z.object({ codeType: z.enum(['OTOMAX', 'MARKET']).default('OTOMAX') });
+
+/**
+ * "Unduh data sekarang": every active package this mode manages, in the upload
+ * format (OPERATOR = tile key, KATEGORI turns back into the same category key),
+ * so the file can be edited and uploaded again.
+ */
+export async function exportPriceList(codeType: 'OTOMAX' | 'MARKET') {
+  const market = codeType === 'MARKET';
+  const pkgs = await prisma.package.findMany({
+    where: { supplierName: market ? MARKET_SUPPLIER : MANAGED_SUPPLIER, isActive: true },
+    // the app's order: an upload numbers each tile's rows 1, 2, 3… in file order
+    orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+  });
+  const byTile = new Map<string, { tile: ProductTile; pkgs: Package[] }>();
+  for (const p of pkgs) {
+    const tile = tileOfPackage(p);
+    if (!tile) continue;
+    if (!byTile.has(tile.key)) byTile.set(tile.key, { tile, pkgs: [] });
+    byTile.get(tile.key)!.pkgs.push(p);
+  }
+  // KATEGORI = the chip label agents see ("by.U", "Grab / Ovo"), so an upload keeps it;
+  // the key text only when the label no longer leads back to the same category
+  const segments = await prisma.segment.findMany({ where: { slug: { in: [...byTile.values()].map((t) => t.tile.slug) } }, include: { publishedVersion: true } });
+  const labelsBySlug = new Map(segments.map((sg) => [sg.slug, publishedLabels(sg.publishedVersion?.tree)]));
+  const kategoriOf = (tile: ProductTile, category: string) => {
+    const label = labelsBySlug.get(tile.slug)?.[category];
+    return label && categoryKey(tile.key, label) === category ? label : category.slice(tile.key.length + 1).replace(/_/g, ' ');
+  };
+  const rows = [];
+  for (const { tile, pkgs: tilePkgs } of byTile.values()) for (const p of tilePkgs) {
+    rows.push({
+      operator: tile.key,
+      code: market ? p.code.replace(MARKET_CODE_PREFIX, '') : p.code,
+      name: p.name,
+      category: kategoriOf(tile, p.category),
+      description: p.description ?? '',
+      hargaModal: p.hargaBeli,
+      hargaAgen: p.hargaAgen,
+      commission: p.commission,
+      kind: p.kind ?? '',
+    });
+  }
+  return { codeType, rows };
 }

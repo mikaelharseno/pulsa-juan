@@ -76,12 +76,8 @@ export async function updatePackage(id: string, input: Partial<z.infer<typeof pa
     const exists = await prisma.package.findUnique({ where: { code: input.code } });
     if (exists && exists.id !== id) throw conflict('Kode paket sudah ada');
   }
-  // a hand-edited agent price on an updater-managed package sticks across sheet uploads
-  const current = await prisma.package.findUnique({ where: { id }, select: { hargaAgen: true, supplierName: true } });
-  const data = { ...input };
-  if (input.priceLocked === undefined && input.hargaAgen !== undefined && current && ['OtomaX', 'Pasar'].includes(current.supplierName ?? '') && input.hargaAgen !== current.hargaAgen) {
-    data.priceLocked = true;
-  }
+  // priceLocked is no longer used (the Product Updater file sets every default price)
+  const { priceLocked: _unused, ...data } = input;
   return prisma.package.update({ where: { id }, data });
 }
 

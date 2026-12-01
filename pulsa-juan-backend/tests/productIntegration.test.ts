@@ -43,7 +43,7 @@ beforeAll(async () => {
   await request(app)
     .post('/api/admin/product-updater/apply')
     .set(auth(admin))
-    .send({ fileName: 't.xlsx', rule: { fixed: 500, percent: 0, roundTo: 100 }, rows: [{ provider: 'INDOSAT', sku: 'DY3', name: '7GB - 1hr', category: 'HARIAN', cost: 8000 }] });
+    .send({ fileName: 't.xlsx', rule: { fixed: 500, percent: 0, roundTo: 100 }, rows: [{ provider: 'INDOSAT', sku: 'DY3', name: '7GB - 1hr', category: 'HARIAN', cost: 8000, agentPrice: 8500 }] });
   // a manual one and an inactive one on the same tile
   for (const p of [
     { code: 'PSR-IS1', name: 'Indosat pasar 1', category: 'INDOSAT_DATA_PASAR', provider: 'INDOSAT', hargaAgen: 10000, supplierName: 'Pasar' },
