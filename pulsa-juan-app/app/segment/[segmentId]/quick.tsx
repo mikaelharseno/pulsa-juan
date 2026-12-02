@@ -41,6 +41,18 @@ export default function QuickPickScreen() {
   const [chip, setChip] = useState<string | null>(null);
   const chipBar = useRef<ScrollView>(null);
   const scrolledToKind = useRef(false);
+  /** Left edge of the chip picked by `kind`, from its onLayout. */
+  const kindChipX = useRef<number | null>(null);
+  /** Width of the chip bar's content, from onContentSizeChange. */
+  const chipBarWidth = useRef(0);
+  // Scroll the chip picked by `kind` into view once, after both its position and the
+  // bar's content width are known (Android clamps an earlier scrollTo to 0).
+  const scrollToKindChip = () => {
+    const x = kindChipX.current;
+    if (x === null || scrolledToKind.current || chipBarWidth.current <= x) return;
+    scrolledToKind.current = true;
+    setTimeout(() => chipBar.current?.scrollTo({ x: Math.max(0, x - 16), animated: false }), 0);
+  };
   const [refreshing, setRefreshing] = useState(false);
   // fresh prices / packages without leaving the screen (header ↻ or pull down on the list)
   const refresh = async () => {
@@ -151,15 +163,25 @@ export default function QuickPickScreen() {
           {rows.length > 1 ? 'Pilihan Paket' : selected?.list.title || 'Pilihan Paket'}
         </Text>
         {rows.length > 1 ? (
-          <ScrollView ref={chipBar} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, minHeight: 60 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" }}>
+          <ScrollView
+            ref={chipBar}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0, flexShrink: 0, minHeight: 60 }}
+            contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" }}
+            onContentSizeChange={(w) => {
+              chipBarWidth.current = w;
+              scrollToKindChip();
+            }}
+          >
             {rows.map((r) => (
               <View
                 key={r.id}
                 onLayout={(e) => {
                   // the chip picked by `kind` may sit off-screen: bring it into view once
-                  if (!kind || scrolledToKind.current || r.id !== selected?.id) return;
-                  scrolledToKind.current = true;
-                  chipBar.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 16), animated: false });
+                  if (!kind || r.id !== selected?.id) return;
+                  kindChipX.current = e.nativeEvent.layout.x;
+                  scrollToKindChip();
                 }}
               >
                 <Chip label={r.label} selected={r.id === selected?.id} onPress={() => setChip(r.id)} />
