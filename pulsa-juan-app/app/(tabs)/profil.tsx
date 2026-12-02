@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { formatRp } from 'pulsa-juan-common';
 import React, { useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useClaimCommissions, useCommissions, useMe } from '../../src/api/hooks';
 import { useAuth } from '../../src/auth/useAuth';
@@ -14,10 +14,17 @@ import { colors, font, size } from '../../src/theme';
 // shown so agents can tell CS which build they run (matches releases.json on the landing page)
 const APP_VERSION = `${Constants.expoConfig?.version ?? '-'} (${Constants.expoConfig?.android?.versionCode ?? '-'})`;
 
-function Stat({ label, value, color, last }: { label: string; value: string; color?: string; last?: boolean }) {
+function Stat({ label, value, color, last, onRefresh, refreshing }: { label: string; value: string; color?: string; last?: boolean; onRefresh?: () => void; refreshing?: boolean }) {
   return (
     <View style={[styles.stat, !last && styles.statBorder]}>
-      <Text style={styles.statLabel}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+        <Text style={styles.statLabel}>{label}</Text>
+        {onRefresh ? (
+          <Pressable onPress={onRefresh} disabled={refreshing} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Muat ulang ${label.toLowerCase()}`} testID={`refresh-${label.toLowerCase()}`} style={styles.refreshBtn}>
+            {refreshing ? <ActivityIndicator size="small" color={colors.teal} style={{ transform: [{ scale: 0.7 }] }} /> : <Ionicons name="refresh" size={12} color={colors.teal} />}
+          </Pressable>
+        ) : null}
+      </View>
       <Text style={[styles.statValue, color ? { color } : null]}>{value}</Text>
     </View>
   );
@@ -64,6 +71,9 @@ export default function ProfilScreen() {
     }
   };
 
+  // Reload of the agent's profile (saldo, hutang, poin) for the button next to Saldo, without the pull-down spinner.
+  const refreshSaldo = () => me.refetch();
+
   if (me.isLoading) return <Screen title="Profil" back={false}><Loading /></Screen>;
   if (me.isError) return <Screen title="Profil" back={false}><ErrorView message={(me.error as Error).message} onRetry={() => me.refetch()} /></Screen>;
   const a = me.data!;
@@ -93,7 +103,7 @@ export default function ProfilScreen() {
           </View>
           <View style={{ padding: 12 }}>
             <View style={styles.panel}>
-              <Stat label="Saldo" value={formatRp(a.saldo)} color={colors.tealDark} />
+              <Stat label="Saldo" value={formatRp(a.saldo)} color={colors.tealDark} onRefresh={refreshSaldo} refreshing={me.isRefetching && !refreshing} />
               {a.hutang > 0 ? <Stat label="Hutang" value={formatRp(a.hutang)} color={colors.danger} /> : null}
               <Stat label="Poin" value={String(a.poin)} last />
             </View>
@@ -165,6 +175,7 @@ const styles = StyleSheet.create({
   codePillValue: { color: colors.accent, fontSize: font.small, fontWeight: '700', letterSpacing: 0.6, marginTop: 1 },
   panel: { flexDirection: 'row', backgroundColor: '#F0F2F4', borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline, marginBottom: 12 },
   stat: { flex: 1, paddingVertical: 10, alignItems: 'center' },
+  refreshBtn: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tealTint },
   statBorder: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.border },
   statLabel: { fontSize: font.tiny, color: colors.muted, fontWeight: '500' },
   statValue: { fontSize: 14, fontWeight: '700', color: colors.ink, marginTop: 3, letterSpacing: -0.3 },

@@ -7,6 +7,7 @@ baru di sini, commit, lalu `npm run release:android`.
 
 ## 1.4.2 (versionCode 10) — 2026-12-02
 - Ikon SMS dan Telepon kini menggeser baris kategori ke kategori SMS atau Telepon yang dipilih
+- Tombol muat ulang saldo kini juga ada di Profil
 
 ## 1.4.1 (versionCode 9) — 2026-12-02
 - Logo Murah Kuota baru juga tampil di halaman masuk dan daftar
