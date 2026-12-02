@@ -44,12 +44,12 @@ export default function QuickPickScreen() {
   /** Left edge of the chip picked by `kind`, from its onLayout. */
   const kindChipX = useRef<number | null>(null);
   /** Width of the chip bar's content, from onContentSizeChange. */
-  const chipBarWidth = useRef(0);
+  const chipBarContentWidth = useRef(0);
   // Scroll the chip picked by `kind` into view once, after both its position and the
   // bar's content width are known (Android clamps an earlier scrollTo to 0).
   const scrollToKindChip = () => {
     const x = kindChipX.current;
-    if (x === null || scrolledToKind.current || chipBarWidth.current <= x) return;
+    if (x === null || scrolledToKind.current || chipBarContentWidth.current <= x) return;
     scrolledToKind.current = true;
     setTimeout(() => chipBar.current?.scrollTo({ x: Math.max(0, x - 16), animated: false }), 0);
   };
@@ -170,7 +170,7 @@ export default function QuickPickScreen() {
             style={{ flexGrow: 0, flexShrink: 0, minHeight: 60 }}
             contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12, alignItems: "center" }}
             onContentSizeChange={(w) => {
-              chipBarWidth.current = w;
+              chipBarContentWidth.current = w;
               scrollToKindChip();
             }}
           >
