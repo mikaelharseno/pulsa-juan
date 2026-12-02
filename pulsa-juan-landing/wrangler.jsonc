@@ -10,10 +10,10 @@
   },
   "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "pulsa-juan-downloads" }],
   // the old workers.dev address stays on: installed apps download updates from it
-  "workers_dev": true
-  // custom domains, enabled once the imported Hostinger DNS records are deleted:
-  // "routes": [
-  //   { "pattern": "murahkuota.id", "custom_domain": true },
-  //   { "pattern": "www.murahkuota.id", "custom_domain": true }
-  // ]
+  "workers_dev": true,
+  // custom domains (wrangler creates the DNS records + certificates)
+  "routes": [
+    { "pattern": "murahkuota.id", "custom_domain": true }
+    // www.murahkuota.id: add once its imported Hostinger record is deleted
+  ]
 }
