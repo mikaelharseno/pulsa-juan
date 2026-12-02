@@ -1,6 +1,20 @@
 {
-  "latest": "1.4.1",
+  "latest": "1.4.2",
   "releases": [
+    {
+      "version": "1.4.2",
+      "versionCode": 10,
+      "date": "2026-12-02",
+      "file": "/download/pulsa-juan-1.4.2.apk",
+      "sizeBytes": 195957757,
+      "sha256": "529201ac81acad3e465e0df7895f81f76386dd9c2561db164d2908ccc9938e72",
+      "gitCommit": "39d0b1576b41a2599c988f5bcb1dde6da564b8f4",
+      "easBuildId": "255599dd-c6a5-4af2-8bd5-2d16e4cc0843",
+      "notes": [
+        "Ikon SMS dan Telepon kini menggeser baris kategori ke kategori SMS atau Telepon yang dipilih",
+        "Tombol muat ulang saldo kini juga ada di Profil"
+      ]
+    },
     {
       "version": "1.4.1",
       "versionCode": 9,
