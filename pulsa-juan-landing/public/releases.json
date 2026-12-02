@@ -1,6 +1,19 @@
 {
-  "latest": "1.4.0",
+  "latest": "1.4.1",
   "releases": [
+    {
+      "version": "1.4.1",
+      "versionCode": 9,
+      "date": "2026-12-02",
+      "file": "/download/pulsa-juan-1.4.1.apk",
+      "sizeBytes": 195957033,
+      "sha256": "3d71b7f529923a3181fb5cc96a4291cbcff6ce5dbb52d87b80de53053386fb6c",
+      "gitCommit": "6d98c2997f9df737497a1032df1367ac0d44c770",
+      "easBuildId": "9505feba-ce10-4245-832a-f8bc7398357c",
+      "notes": [
+        "Logo Murah Kuota baru juga tampil di halaman masuk dan daftar"
+      ]
+    },
     {
       "version": "1.4.0",
       "versionCode": 8,
