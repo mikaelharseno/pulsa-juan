@@ -13,7 +13,8 @@
   "workers_dev": true,
   // custom domains (wrangler creates the DNS records + certificates)
   "routes": [
-    { "pattern": "murahkuota.id", "custom_domain": true }
-    // www.murahkuota.id: add once its imported Hostinger record is deleted
+    { "pattern": "murahkuota.id", "custom_domain": true },
+    // www: a zone route over the existing proxied CNAME (www → murahkuota.id)
+    { "pattern": "www.murahkuota.id/*", "zone_name": "murahkuota.id" }
   ]
 }
