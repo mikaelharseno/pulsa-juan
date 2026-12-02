@@ -12,3 +12,4 @@ export * from './bill';
 export * from './otomaxExport';
 export * from './productTiles';
 export * from './ktp';
+export * from './brand';

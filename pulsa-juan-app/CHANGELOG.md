@@ -5,6 +5,9 @@ isi berupa poin `- ` yang ditampilkan di landing page (Riwayat versi), jadi tuli
 Sebelum rilis: naikkan `expo.version` dan `expo.android.versionCode` di `app.json`, tambah bagian
 baru di sini, commit, lalu `npm run release:android`.
 
+## 1.4.1 (versionCode 9) — 2026-12-02
+- Logo Murah Kuota baru juga tampil di halaman masuk dan daftar
+
 ## 1.4.0 (versionCode 8) — 2026-12-01
 - Ikon baru SMS dan Telepon: masukkan nomor, langsung ke paket SMS atau Telepon operatornya
 - Ikon Pulsa kini langsung membuka kategori Pulsa operatornya

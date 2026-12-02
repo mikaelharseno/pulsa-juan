@@ -1,8 +1,10 @@
 import { LinearGradient } from 'expo-linear-gradient';
+import { BRAND_GREEN } from 'pulsa-juan-common';
 import React from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandMark } from '../components/BrandMark';
 import { Card } from '../components/ui';
 import { colors, font } from '../theme';
 
@@ -15,8 +17,8 @@ export function AuthShell({ title, subtitle, logo, children }: { title: string; 
           <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }} keyboardShouldPersistTaps="handled">
             <View style={{ alignItems: 'center', marginBottom: 22 }}>
               {logo ? (
-                <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
-                  <Text style={{ color: colors.white, fontSize: 26, fontWeight: '800' }}>MK</Text>
+                <View style={{ width: 64, height: 64, borderRadius: 18, backgroundColor: BRAND_GREEN, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
+                  <BrandMark size={52} color={colors.white} />
                 </View>
               ) : null}
               <Text style={{ color: colors.white, fontSize: logo ? 30 : 28, fontWeight: '800', letterSpacing: -0.7 }}>{title}</Text>
