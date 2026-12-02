@@ -8,7 +8,9 @@
     "directory": "./dist",
     // deep links like /agents/:id fall back to index.html (BrowserRouter)
     "not_found_handling": "single-page-application"
-  }
-  // Attach the custom domain once chosen (wrangler creates the DNS record + cert):
-  // "routes": [{ "pattern": "admin.pulsajuan.studiosclo.uk", "custom_domain": true }]
+  },
+  // custom domain (wrangler creates the DNS record + certificate); the old workers.dev
+  // address stays on (wrangler turns it off once routes exist unless workers_dev is set)
+  "workers_dev": true,
+  "routes": [{ "pattern": "admin.murahkuota.id", "custom_domain": true }]
 }

@@ -8,7 +8,12 @@
   "assets": {
     "directory": "./public"
   },
-  "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "pulsa-juan-downloads" }]
-  // Attach the custom domain once chosen (wrangler creates the DNS record + cert):
-  // "routes": [{ "pattern": "www.pulsajuan.studiosclo.uk", "custom_domain": true }]
+  "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "pulsa-juan-downloads" }],
+  // the old workers.dev address stays on: installed apps download updates from it
+  "workers_dev": true
+  // custom domains, enabled once the imported Hostinger DNS records are deleted:
+  // "routes": [
+  //   { "pattern": "murahkuota.id", "custom_domain": true },
+  //   { "pattern": "www.murahkuota.id", "custom_domain": true }
+  // ]
 }
