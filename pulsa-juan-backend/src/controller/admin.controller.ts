@@ -114,8 +114,8 @@ export const postFreezeSaldo = asyncHandler(async (req: Request, res: Response) 
 export const postUnfreezeSaldo = asyncHandler(async (req: Request, res: Response) => {
   res.json(toPlain(await agents.unfreezeSaldo(req.admin!.adminId, req.params.id)));
 });
-export const postUnlockPin = asyncHandler(async (req: Request, res: Response) => {
-  res.json(toPlain(await agents.unlockPin(req.admin!.adminId, req.params.id)));
+export const postUnlockAccountLockedByPin = asyncHandler(async (req: Request, res: Response) => {
+  res.json(toPlain(await agents.unlockAccountLockedByPin(req.admin!.adminId, req.params.id)));
 });
 export const getTransfers = asyncHandler(async (req: Request, res: Response) => {
   const q = parse(z.object({ status: z.string().optional(), agentId: z.string().optional() }), req.query);

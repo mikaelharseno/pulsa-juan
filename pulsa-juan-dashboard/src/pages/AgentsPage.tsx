@@ -14,7 +14,7 @@ export interface AgentRow {
 }
 
 /** Cash still to collect from an agent: hutang minus saldo; above 0 means the agent owes a deposit. */
-const toCollect = (r: AgentRow) => Number(r.hutang) - Number(r.saldo);
+const amountToCollect = (r: AgentRow) => Number(r.hutang) - Number(r.saldo);
 
 export default function AgentsPage() {
   const [search, setSearch] = useState('');
@@ -25,7 +25,7 @@ export default function AgentsPage() {
     queryFn: async () => (await api.get<{ agents: AgentRow[] }>('/admin/agents', { params: { search: search || undefined, status } })).data.agents,
   });
   const { sorted, sort, toggleSort } = useTableSort(q.data ?? [], {
-    name: (r) => r.name, saldo: (r) => r.saldo, hutang: (r) => r.hutang, toCollect: (r) => toCollect(r), poin: (r) => r.poin, saldoKomisi: (r) => r.saldoKomisi, joinedAt: (r) => new Date(r.joinedAt),
+    name: (r) => r.name, saldo: (r) => r.saldo, hutang: (r) => r.hutang, amountToCollect: (r) => amountToCollect(r), poin: (r) => r.poin, saldoKomisi: (r) => r.saldoKomisi, joinedAt: (r) => new Date(r.joinedAt),
   });
 
   return (
@@ -48,7 +48,7 @@ export default function AgentsPage() {
               <TableCell>Status</TableCell>
               <SortableCell label="Saldo" sortKey="saldo" sort={sort} onToggle={toggleSort} align="right" />
               <SortableCell label="Hutang" sortKey="hutang" sort={sort} onToggle={toggleSort} align="right" />
-              <SortableCell label="Butuh Ditagih (Hutang − Saldo)" sortKey="toCollect" sort={sort} onToggle={toggleSort} align="right" />
+              <SortableCell label="Butuh Ditagih (Hutang − Saldo)" sortKey="amountToCollect" sort={sort} onToggle={toggleSort} align="right" />
               <SortableCell label="Poin" sortKey="poin" sort={sort} onToggle={toggleSort} align="right" />
               <SortableCell label="Komisi diterima" sortKey="saldoKomisi" sort={sort} onToggle={toggleSort} align="right" />
               <TableCell>Kode referral</TableCell>
@@ -65,7 +65,7 @@ export default function AgentsPage() {
                 <TableCell><StatusChip status={r.status} /></TableCell>
                 <TableCell align="right">{fmtRp(r.saldo)}</TableCell>
                 <TableCell align="right" sx={{ color: r.hutang > 0 ? 'error.main' : undefined }}>{fmtRp(r.hutang)}</TableCell>
-                <TableCell align="right" sx={toCollect(r) > 0 ? { color: 'error.main', fontWeight: 700 } : { color: 'text.secondary' }}>{toCollect(r) > 0 ? fmtRp(toCollect(r)) : '–'}</TableCell>
+                <TableCell align="right" sx={amountToCollect(r) > 0 ? { color: 'error.main', fontWeight: 700 } : { color: 'text.secondary' }}>{amountToCollect(r) > 0 ? fmtRp(amountToCollect(r)) : '–'}</TableCell>
                 <TableCell align="right">{r.poin}</TableCell>
                 <TableCell align="right">{fmtRp(r.saldoKomisi)}</TableCell>
                 <TableCell><code>{r.commisionUniqueId}</code></TableCell>

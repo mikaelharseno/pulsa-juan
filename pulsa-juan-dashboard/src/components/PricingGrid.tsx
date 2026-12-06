@@ -39,7 +39,7 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
   const role = useRole();
   // prices, modal and margin are superadmin-only (meeting 5 Dec 2026); other admins only see the amounts
   const canEdit = role === 'OWNER';
-  const showMargin = role === 'OWNER';
+  const showModalAndMargin = role === 'OWNER';
   const qc = useQueryClient();
   const [agent, setAgent] = useState<AgentOption | null>(null);
   const [agentSearch, setAgentSearch] = useState('');
@@ -159,13 +159,13 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
               <SortableCell label="Kode" sortKey="code" sort={sort} onToggle={toggleSort} />
               <SortableCell label="Produk" sortKey="name" sort={sort} onToggle={toggleSort} />
               <SortableCell label="Kategori" sortKey="category" sort={sort} onToggle={toggleSort} />
-              {showMargin && <SortableCell label="Modal" sortKey="hargaBeli" sort={sort} onToggle={toggleSort} align="right" />}
+              {showModalAndMargin && <SortableCell label="Modal" sortKey="hargaBeli" sort={sort} onToggle={toggleSort} align="right" />}
               {field === 'commission' && <SortableCell label="Harga agen" sortKey="hargaAgen" sort={sort} onToggle={toggleSort} align="right" />}
               <SortableCell label={field === 'hargaAgen' ? 'Harga default' : 'Komisi default'} sortKey={field} sort={sort} onToggle={toggleSort} align="right" />
               {agent && <SortableCell label={field === 'hargaAgen' ? 'Harga spesial' : 'Komisi spesial'} sortKey="special" sort={sort} onToggle={toggleSort} align="right" />}
               {agent && <SortableCell label="Berlaku" sortKey="effective" sort={sort} onToggle={toggleSort} align="right" />}
-              {showMargin && field === 'hargaAgen' && agent && <SortableCell label="Komisi upline" sortKey="upline" sort={sort} onToggle={toggleSort} align="right" />}
-              {showMargin && <SortableCell label={<b>{field === 'hargaAgen' ? (agent ? 'Margin − komisi upline' : 'Margin') : 'Margin − komisi'}</b>} sortKey="margin" sort={sort} onToggle={toggleSort} align="right" />}
+              {showModalAndMargin && field === 'hargaAgen' && agent && <SortableCell label="Komisi upline" sortKey="upline" sort={sort} onToggle={toggleSort} align="right" />}
+              {showModalAndMargin && <SortableCell label={<b>{field === 'hargaAgen' ? (agent ? 'Margin − komisi upline' : 'Margin') : 'Margin − komisi'}</b>} sortKey="margin" sort={sort} onToggle={toggleSort} align="right" />}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -180,7 +180,7 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
                   <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{r.code}</TableCell>
                   <TableCell sx={{ minWidth: 200 }}>{r.name}</TableCell>
                   <TableCell sx={{ fontSize: 11, color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.category}>{r.category}</TableCell>
-                  {showMargin && <TableCell align="right">{fmtRp(r.hargaBeli ?? 0)}</TableCell>}
+                  {showModalAndMargin && <TableCell align="right">{fmtRp(r.hargaBeli ?? 0)}</TableCell>}
                   {field === 'commission' && (
                     <TableCell align="right" title={agent ? 'Harga agen untuk agen ini diubah di tab Harga Agen' : undefined}>
                       {agent || !canEdit ? fmtRp(agentPrice(r)) : (
@@ -201,8 +201,8 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
                     </TableCell>
                   )}
                   {agent && <TableCell align="right" sx={{ fontWeight: sp !== null ? 700 : 400 }}>{fmtRp(effective(r))}</TableCell>}
-                  {showMargin && field === 'hargaAgen' && agent && <TableCell align="right" sx={{ color: 'text.secondary' }}>{fmtRp(r.uplineCommission ?? 0)}</TableCell>}
-                  {showMargin && <TableCell align="right" sx={{ fontWeight: 700, color: margin < 0 ? 'error.main' : 'text.primary' }}>{fmtRp(margin)}</TableCell>}
+                  {showModalAndMargin && field === 'hargaAgen' && agent && <TableCell align="right" sx={{ color: 'text.secondary' }}>{fmtRp(r.uplineCommission ?? 0)}</TableCell>}
+                  {showModalAndMargin && <TableCell align="right" sx={{ fontWeight: 700, color: margin < 0 ? 'error.main' : 'text.primary' }}>{fmtRp(margin)}</TableCell>}
                 </TableRow>
               );
             })}

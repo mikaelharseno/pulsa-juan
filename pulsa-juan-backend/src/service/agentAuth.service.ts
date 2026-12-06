@@ -19,13 +19,13 @@ export type AgentRow = Agent;
 
 const TOKEN_TTL = '365d';
 const GOOGLE_TICKET_TTL = '30m';
-/** Wrong PINs in a row after which every next try must wait PIN_WAIT_MS. */
+/** Count of wrong PINs in a row after which every next try waits PIN_WAIT_MS. */
 export const PIN_WAIT_AFTER = 3;
-/** Wait between PIN tries once PIN_WAIT_AFTER wrong PINs are reached. */
+/** Milliseconds between PIN tries once PIN_WAIT_AFTER wrong PINs are reached. */
 export const PIN_WAIT_MS = 60 * 1000;
-/** Wrong PINs in a row that lock the account (no sign-in, saldo frozen) until an admin unlocks it. */
+/** Count of wrong PINs in a row that locks the account (no sign-in, saldo frozen) until an admin unlocks it. */
 export const PIN_LOCK_AFTER = 10;
-/** Saldo freeze reason written when the account locks; admin unlock lifts only a freeze with this reason. */
+/** Saldo freeze reason the account lock writes, so an admin unlock lifts only that freeze. */
 export const PIN_LOCK_REASON = 'Salah PIN 10 kali';
 
 const pinField = z.string().trim().refine(isValidPin, 'PIN harus 6 angka, tidak boleh sama semua atau berurutan');

@@ -141,7 +141,7 @@ export async function freezeSaldo(adminId: string, id: string, input: z.infer<ty
  * Open an account locked by 10 wrong PINs: clear the lock, the wrong-PIN count and the wait, and
  * lift the saldo freeze only when the lock set it (a freeze an admin set stays).
  */
-export async function unlockPin(adminId: string, id: string) {
+export async function unlockAccountLockedByPin(adminId: string, id: string) {
   const agent = await prisma.agent.findUnique({ where: { id }, select: { pinLockedAt: true, saldoFrozenReason: true } });
   if (!agent) throw notFound('Agen tidak ditemukan');
   const lockFroze = agent.saldoFrozenReason === PIN_LOCK_REASON;

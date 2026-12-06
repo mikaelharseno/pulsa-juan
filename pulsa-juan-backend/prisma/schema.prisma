@@ -134,7 +134,7 @@ model Agent {
   pinHash           String?
   pinFailedAttempts Int       @default(0)
   pinLockedUntil    DateTime?
-  /// set at the 10th wrong PIN in a row: every sign-in is refused until an admin unlocks the account
+  /// time the 10th wrong PIN in a row locked the account; every sign-in is refused until an admin unlocks it
   pinLockedAt       DateTime?
   /// id of the one signed-in device; the JWT carries it as `sid`, and a new sign-in replaces it
   sessionId         String?
@@ -464,7 +464,7 @@ model Package {
   /// JENIS from the Product Updater file; the category's chip carries it in the tile tree
   kind         PackageKind?
   isActive     Boolean   @default(true)
-  /// set when the product left the supplier's list but has orders: hidden everywhere and not buyable
+  /// time the product was archived (gone from the supplier's list but has orders); hidden everywhere and not buyable
   archivedAt   DateTime?
   sortOrder    Int       @default(0)
   createdAt    DateTime  @default(now())
