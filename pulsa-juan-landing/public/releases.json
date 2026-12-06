@@ -1,6 +1,31 @@
 {
-  "latest": "1.4.2",
+  "latest": "1.5.0",
   "releases": [
+    {
+      "version": "1.5.0",
+      "versionCode": 11,
+      "date": "2026-12-06",
+      "file": "/download/pulsa-juan-1.5.0.apk",
+      "sizeBytes": 198034543,
+      "sha256": "947773379ddb038ea4b94b987ee7fd0b85f694b10ca7815b525c324fe1d5e845",
+      "gitCommit": "86f8ad27a2a587e1d8e4c18fc4c226f48cf958dc",
+      "easBuildId": "75dc351f-7161-4fd2-ae47-00680f88720c",
+      "notes": [
+        "Masuk lebih mudah: isi nomor HP dulu, lalu PIN. Nomor yang belum terdaftar langsung diarahkan ke Daftar",
+        "Form Daftar: kolom wajib bertanda *, tombol Daftar langsung menunjukkan kolom yang belum diisi, dan password bisa diintip",
+        "Keyboard tidak lagi menutupi kolom isian dan pop-up",
+        "Satu akun hanya bisa masuk di satu HP; masuk di HP baru akan mengeluarkan HP lama",
+        "Salah PIN 3 kali harus menunggu 1 menit; salah PIN 10 kali akun dikunci dan saldo dibekukan, hubungi CS lewat WhatsApp untuk membuka",
+        "Filter Riwayat Transaksi kini punya kalender untuk memilih tanggal",
+        "Catatan transfer kini tampil di Riwayat Saldo",
+        "Top up QRIS gratis biaya admin, maksimal Rp 400.000",
+        "Pilihan nominal top up: 50.000, 100.000, 200.000, 400.000 dan 1.000.000",
+        "Tombol Klaim Komisi di Beranda kini langsung mengklaim komisi",
+        "Kode referral otomatis huruf besar",
+        "Paket yang sedang tidak aktif tampil abu-abu dengan tulisan \"Sedang tidak aktif\"",
+        "Di konfirmasi pembelian: \"Harga ke pelanggan (untuk rekap)\""
+      ]
+    },
     {
       "version": "1.4.2",
       "versionCode": 10,
