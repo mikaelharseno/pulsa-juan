@@ -3,7 +3,8 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { isPlausibleNik, parseKtpText } from 'pulsa-juan-common';
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { Button, Card, Field, Screen } from '../../src/components/ui';
 import { choosePictureSize } from '../../src/kyc/pictureSize';
@@ -65,7 +66,7 @@ export default function KtpScreen() {
     const nothingRead = !draft.ocrNik && !draft.ocrName;
     return (
       <Screen title="Periksa data KTP">
-        <ScrollView keyboardShouldPersistTaps="handled">
+        <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
           <Image source={{ uri: draft.ktpUri }} style={{ width: '100%', aspectRatio: 1.58, borderRadius: 10, marginBottom: 12, backgroundColor: colors.field }} contentFit="cover" />
           <Card style={{ marginBottom: 12 }}>
             <Text style={{ color: nothingRead ? colors.warning : colors.muted, fontSize: font.small, marginBottom: 10 }}>
@@ -87,7 +88,7 @@ export default function KtpScreen() {
             <Button title="Lanjut" style={{ flex: 1 }} disabled={!nikOk || !nameOk} onPress={() => router.push('/verifikasi/wajah')} />
           </View>
           <View style={{ height: 24 }} />
-        </ScrollView>
+        </KeyboardAwareScrollView>
       </Screen>
     );
   }

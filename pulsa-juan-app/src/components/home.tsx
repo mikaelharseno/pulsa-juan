@@ -6,6 +6,7 @@ import { formatRp, toInternationalMobile } from 'pulsa-juan-common';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useClaimCommissions } from '../api/hooks';
 import { SegmentSummary, TopUpOrder } from '../api/types';
 import { ServiceTile } from '../icons/ServiceIcon';
 import { colors, font, shadow, size, track } from '../theme';
@@ -62,6 +63,8 @@ export function AccountCard({ saldo, hutang, poin, commissionUnclaimed, saldoKom
   const router = useRouter();
   const [tab, setTab] = useState<'saldo' | 'komisi'>('saldo');
   const amount = tab === 'saldo' ? saldo : commissionUnclaimed;
+  const claim = useClaimCommissions();
+  const nothingToClaim = tab === 'komisi' && commissionUnclaimed <= 0;
   return (
     <View style={styles.account}>
       <View style={styles.tabs}>
@@ -105,8 +108,20 @@ export function AccountCard({ saldo, hutang, poin, commissionUnclaimed, saldoKom
           <PillAction icon="gift-outline" label="Komisi" onPress={() => router.push('/komisi')} />
           <PillAction icon="people-outline" label="Mitra" onPress={() => router.push('/mitra')} />
         </View>
-        <Pressable onPress={() => router.push(tab === 'saldo' ? '/topup/amount' : '/komisi')} style={({ pressed }) => [styles.cta, pressed && { opacity: 0.85 }]} accessibilityRole="button">
-          <Text style={styles.ctaText}>{tab === 'saldo' ? 'Isi Saldo' : 'Klaim Komisi'}</Text>
+        {tab === 'komisi' && claim.isError ? <Text style={styles.claimError}>{(claim.error as Error).message}</Text> : null}
+        {tab === 'komisi' && claim.isSuccess ? <Text style={styles.claimDone} testID="home-claim-done">{formatRp(claim.data.claimed)} masuk ke saldo</Text> : null}
+        <Pressable
+          onPress={() => (tab === 'saldo' ? router.push('/topup/amount') : claim.mutate())}
+          disabled={nothingToClaim || claim.isPending}
+          style={({ pressed }) => [styles.cta, (nothingToClaim || claim.isPending) && { opacity: 0.5 }, pressed && { opacity: 0.85 }]}
+          accessibilityRole="button"
+          testID="home-cta"
+        >
+          {tab === 'komisi' && claim.isPending ? (
+            <ActivityIndicator size="small" color={colors.white} />
+          ) : (
+            <Text style={styles.ctaText}>{tab === 'saldo' ? 'Isi Saldo' : nothingToClaim ? 'Belum ada komisi' : 'Klaim Komisi'}</Text>
+          )}
         </Pressable>
       </View>
     </View>
@@ -309,6 +324,8 @@ const styles = StyleSheet.create({
   pillActionText: { fontSize: font.tiny, fontWeight: '500', color: colors.ink2, marginLeft: 5 },
   cta: { height: 42, borderRadius: 10, backgroundColor: colors.tealDark, alignItems: 'center', justifyContent: 'center' },
   ctaText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+  claimError: { color: colors.danger, fontSize: font.small, marginBottom: 8 },
+  claimDone: { color: colors.tealDark, fontSize: font.small, fontWeight: '600', marginBottom: 8 },
 
   dots: { flexDirection: 'row', justifyContent: 'center', marginTop: 10 },
   dot: { width: size.dot, height: size.dot, borderRadius: size.dot / 2, backgroundColor: colors.border, marginHorizontal: 3 },

@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { ReferrerForm } from '../src/components/ReferrerForm';
 import { Button, Card, Screen } from '../src/components/ui';
@@ -13,7 +14,7 @@ export default function PengajakScreen() {
   const finish = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)'));
   return (
     <Screen title="Siapa yang mengajak kamu?">
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         <Card style={{ marginBottom: 12 }}>
           <Text style={{ color: colors.ink2, fontSize: font.body, marginBottom: 12 }}>
             Kalau kamu daftar karena diajak agen lain, masukkan kode referral mereka. Mereka jadi mitra pengajak kamu. Bisa juga diisi nanti dari menu Mitra.
@@ -28,7 +29,7 @@ export default function PengajakScreen() {
           )}
         </Card>
         {!done ? <Button title="Lewati" variant="ghost" onPress={finish} /> : null}
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

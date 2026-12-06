@@ -16,6 +16,9 @@ interface AuthState {
   token: string | null;
   agent: AgentProfile | null;
   pendingGoogle: PendingGoogle | null;
+  /** Message the sign-in screen shows after the server signed this phone out (another phone signed in, account locked) */
+  signedOutReason: string | null;
+  setSignedOutReason: (v: string | null) => void;
   /** just signed up without an inviter code: home opens "Siapa yang mengajak kamu?" once */
   askReferrer: boolean;
   setAskReferrer: (v: boolean) => void;
@@ -32,6 +35,8 @@ export const useAuth = create<AuthState>((set) => ({
   agent: null,
   pendingGoogle: null,
   askReferrer: false,
+  signedOutReason: null,
+  setSignedOutReason: (signedOutReason) => set({ signedOutReason }),
   setAskReferrer: (askReferrer) => set({ askReferrer }),
   setPendingGoogle: (pendingGoogle) => set({ pendingGoogle }),
   hydrate: async () => {
@@ -40,7 +45,7 @@ export const useAuth = create<AuthState>((set) => ({
   },
   signIn: async (session) => {
     await setToken(session.token);
-    set({ token: session.token, agent: session.agent, pendingGoogle: null });
+    set({ token: session.token, agent: session.agent, pendingGoogle: null, signedOutReason: null });
   },
   signOut: async () => {
     await setToken(null);
@@ -49,6 +54,8 @@ export const useAuth = create<AuthState>((set) => ({
   setAgent: (agent) => set({ agent }),
 }));
 
-setAuthDeniedHandler(() => {
+setAuthDeniedHandler((err) => {
+  const replacedOrLocked = err.code === 'SESSION_REPLACED' || err.code === 'ACCOUNT_LOCKED';
+  useAuth.setState({ signedOutReason: replacedOrLocked ? err.message : null });
   useAuth.getState().signOut();
 });

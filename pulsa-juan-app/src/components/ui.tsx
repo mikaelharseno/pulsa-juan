@@ -60,6 +60,7 @@ export function Button({
   variant = 'primary',
   style,
   icon,
+  testID,
 }: {
   title: string;
   onPress?: () => void;
@@ -68,6 +69,7 @@ export function Button({
   variant?: 'primary' | 'ink' | 'outline' | 'danger' | 'ghost';
   style?: ViewStyle;
   icon?: keyof typeof Ionicons.glyphMap;
+  testID?: string;
 }) {
   const isDisabled = disabled || loading;
   const light = variant === 'outline' || variant === 'ghost';
@@ -88,6 +90,7 @@ export function Button({
       ]}
       accessibilityRole="button"
       accessibilityState={{ disabled: isDisabled }}
+      testID={testID}
     >
       {loading ? (
         <ActivityIndicator color={fg} />
@@ -101,26 +104,60 @@ export function Button({
   );
 }
 
+/** Field label with a red asterisk when the field is required. */
+export function FieldLabel({ label, required }: { label: string; required?: boolean }) {
+  return (
+    <Text style={styles.fieldLabel}>
+      {label}
+      {required ? <Text style={{ color: colors.danger }}> *</Text> : null}
+    </Text>
+  );
+}
+
+/**
+ * Labelled text input. `required` adds a red asterisk to the label; `password` hides the text and
+ * adds an eye button that shows it; `inputRef` reaches the TextInput (to focus it).
+ */
 export function Field({
   label,
   error,
   hint,
   right,
   style,
+  required,
+  password,
+  inputRef,
   ...props
-}: TextInputProps & { label?: string; error?: string | null; hint?: string; right?: React.ReactNode; style?: ViewStyle }) {
+}: TextInputProps & {
+  label?: string;
+  error?: string | null;
+  hint?: string;
+  right?: React.ReactNode;
+  style?: ViewStyle;
+  required?: boolean;
+  password?: boolean;
+  inputRef?: React.Ref<TextInput>;
+}) {
   const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(false);
   return (
     <View style={[{ marginBottom: 14 }, style]}>
-      {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
+      {label ? <FieldLabel label={label} required={required} /> : null}
       <View style={[styles.inputWrap, focused && styles.inputFocused, !!error && { borderColor: colors.danger, backgroundColor: '#FFF5F5' }]}>
         <TextInput
+          ref={inputRef}
           placeholderTextColor={colors.subtle}
           style={styles.input}
           onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
           onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
           {...props}
+          {...(password ? { secureTextEntry: !shown, autoCapitalize: 'none' as const, autoCorrect: false } : {})}
         />
+        {password ? (
+          <Pressable onPress={() => setShown((v) => !v)} hitSlop={10} accessibilityLabel={shown ? 'Sembunyikan password' : 'Lihat password'} style={{ paddingLeft: 8 }}>
+            <Ionicons name={shown ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
+          </Pressable>
+        ) : null}
         {right}
       </View>
       {error ? <Text style={styles.fieldError}>{error}</Text> : hint ? <Text style={styles.fieldHint}>{hint}</Text> : null}
@@ -141,6 +178,8 @@ export function CodeInput({
   autoFocus,
   error,
   testID,
+  required,
+  disabled,
 }: {
   label?: string;
   value: string;
@@ -150,11 +189,14 @@ export function CodeInput({
   autoFocus?: boolean;
   error?: string | null;
   testID?: string;
+  required?: boolean;
+  /** Flag that is true while typing is not allowed, such as during the wait after wrong PINs. */
+  disabled?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   return (
-    <View style={{ marginBottom: 14 }}>
-      {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
+    <View style={{ marginBottom: 14, opacity: disabled ? 0.5 : 1 }}>
+      {label ? <FieldLabel label={label} required={required} /> : null}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {Array.from({ length }).map((_, i) => {
           const ch = value[i];
@@ -171,6 +213,7 @@ export function CodeInput({
           onChangeText={(t) => onChange(t.replace(/\D/g, '').slice(0, length))}
           keyboardType="number-pad"
           maxLength={length}
+          editable={!disabled}
           autoFocus={autoFocus}
           caretHidden
           secureTextEntry={secure}

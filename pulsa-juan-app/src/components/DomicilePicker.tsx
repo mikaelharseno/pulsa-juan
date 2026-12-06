@@ -53,7 +53,7 @@ async function readPosition(): Promise<Location.LocationObject> {
   return pos;
 }
 
-export function DomicilePicker({ value, onChange }: { value: DomicileValue; onChange: (v: DomicileValue) => void }) {
+export function DomicilePicker({ value, onChange, required, error }: { value: DomicileValue; onChange: (v: DomicileValue) => void; required?: boolean; error?: string | null }) {
   const [tab, setTab] = useState<Tab>(value.source === 'GPS' ? 'gps' : 'manual');
   const [locating, setLocating] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -86,7 +86,7 @@ export function DomicilePicker({ value, onChange }: { value: DomicileValue; onCh
 
   return (
     <View style={{ marginBottom: 14 }}>
-      <Text style={styles.label}>Daerah domisili</Text>
+      <Text style={styles.label}>Daerah domisili{required ? <Text style={{ color: colors.danger }}> *</Text> : null}</Text>
       <View style={styles.tabs}>
         {(['gps', 'manual'] as Tab[]).map((k) => (
           <Pressable key={k} onPress={() => setTab(k)} style={[styles.tab, tab === k && styles.tabOn]} testID={`domicile-tab-${k}`}>
@@ -102,6 +102,7 @@ export function DomicilePicker({ value, onChange }: { value: DomicileValue; onCh
         </View>
       ) : null}
       {tab === 'manual' || value.province ? <RegionFields value={value} onChange={(v) => onChange({ ...v, source: tab === 'gps' && value.lat != null ? 'GPS' : 'MANUAL' })} /> : null}
+      {error ? <Text style={{ color: colors.danger, fontSize: font.small, marginTop: 5 }}>{error}</Text> : null}
     </View>
   );
 }

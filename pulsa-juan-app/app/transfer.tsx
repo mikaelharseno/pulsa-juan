@@ -3,7 +3,8 @@ import * as Crypto from 'expo-crypto';
 import { useRouter } from 'expo-router';
 import { formatRp } from 'pulsa-juan-common';
 import React, { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { ApiError, post } from '../src/api/client';
 import { useInvalidateMoney, useMe } from '../src/api/hooks';
@@ -55,13 +56,14 @@ export default function TransferScreen() {
 
   return (
     <Screen title="Transfer Saldo">
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         {frozen ? <Text style={{ color: colors.danger, marginBottom: 10 }}>Saldo Anda sedang dibekukan{frozen.reason ? `: ${frozen.reason}` : ''}.</Text> : null}
         <Card style={{ marginBottom: 12 }}>
           <Field
             label="Nomor HP / kode referral penerima"
             value={to}
-            onChangeText={(v) => { setTo(v); setRecipient(null); lookup.reset(); }}
+            onChangeText={(v) => { setTo(v.toUpperCase()); setRecipient(null); lookup.reset(); }}
+            autoCorrect={false}
             autoCapitalize="characters"
             error={lookup.isError ? (lookup.error as Error).message : null}
           />
@@ -82,7 +84,7 @@ export default function TransferScreen() {
             <Button title={value ? `Kirim ${formatRp(value)}` : 'Kirim'} disabled={!!frozen || value < 1000 || value > saldo} onPress={() => { send.reset(); setPinOpen(true); }} />
           </Card>
         ) : null}
-      </ScrollView>
+      </KeyboardAwareScrollView>
       <PinSheet visible={pinOpen} hasPin={!!me.data?.hasPin} busy={send.isPending} error={pinError} onClose={() => setPinOpen(false)} onSubmit={(pin) => send.mutate(pin)} />
     </Screen>
   );

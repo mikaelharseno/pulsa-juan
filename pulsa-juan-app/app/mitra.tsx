@@ -2,7 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
 import { formatRp, isValidNik } from 'pulsa-juan-common';
 import React, { useEffect, useState } from 'react';
-import { Platform, ScrollView, Share, Text, View } from 'react-native';
+import { Platform, Share, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { API_BASE } from '../src/api/client';
 import { useMe, useMitra, useUpdateProfile } from '../src/api/hooks';
@@ -57,7 +58,7 @@ export default function MitraScreen() {
 
   return (
     <Screen title="Mitra & Profil">
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         <Card style={{ marginBottom: 12 }}>
           <Text style={{ color: colors.muted, fontSize: font.small }}>Kode referral Anda</Text>
           <Text style={{ fontSize: 28, fontWeight: '800', color: colors.primary, letterSpacing: 2 }}>{a.commisionUniqueId}</Text>
@@ -141,7 +142,7 @@ export default function MitraScreen() {
         </Card>
         <Text style={{ color: colors.muted, fontSize: 10, marginTop: 16 }}>API: {API_BASE}</Text>
         <View style={{ height: 24 }} />
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

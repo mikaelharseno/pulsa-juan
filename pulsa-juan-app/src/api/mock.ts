@@ -175,6 +175,7 @@ export async function mockApi(path: string, method: string, json: any, query: Re
   const route = seg.slice(1).join('/');
 
   // ---- auth ----
+  if (route === 'auth/phone-status') return ok({ registered: true, hasPin: true, locked: false, disabled: false, csWhatsapp: '' });
   if (route === 'auth/login' || route === 'auth/login/pin') return ok({ token: 'mock-token', agent });
   if (route === 'auth/google') return ok({ needsPhone: false, token: 'mock-token', agent });
   if (route === 'auth/otp/request') {
@@ -211,7 +212,7 @@ export async function mockApi(path: string, method: string, json: any, query: Re
     }
     return ok(agent);
   }
-  if (route === 'config') return ok({ prefixes: DEFAULT_PREFIXES, bankAccounts: BANKS, qris: { enabled: false, feePercent: 1, feeAbove: 500000 }, cs: CS, topUpMin: 10000, topUpMax: 5000000 });
+  if (route === 'config') return ok({ prefixes: DEFAULT_PREFIXES, bankAccounts: BANKS, qris: { enabled: false, feePercent: 0, feeAbove: 0, maxAmount: 400000 }, cs: CS, topUpMin: 10000, topUpMax: 5000000 });
   if (route === 'home') {
     const list = segments.map(({ tree: _t, ...s }) => s);
     return ok({

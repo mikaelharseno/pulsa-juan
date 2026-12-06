@@ -3,11 +3,13 @@ import { useRouter } from 'expo-router';
 import { formatRp } from 'pulsa-juan-common';
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTransaction, useTransactions } from '../../src/api/hooks';
 import { Transaction } from '../../src/api/types';
 import { BonActions, SellPriceCard } from '../../src/components/bon';
+import { DateField } from '../../src/components/DateField';
 import { Sheet } from '../../src/components/Sheet';
 import { Button, DarkTabs, Empty, ErrorView, Field, Loading, Screen, SectionBand, StatusPill } from '../../src/components/ui';
 import { ServiceTile } from '../../src/icons/ServiceIcon';
@@ -157,14 +159,15 @@ export default function TransaksiScreen() {
         />
       )}
       <BonSheet id={bonFor} onClose={() => setBonFor(null)} />
-      <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={() => setOpen(false)}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.4)' }} onPress={() => setOpen(false)} />
         <View style={[styles.sheet, { paddingBottom: 20 + insets.bottom }]}>
           <View style={styles.grabber} />
           <Text style={styles.sheetTitle}>Filter transaksi</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Field label="Dari (YYYY-MM-DD)" value={draft.from ?? ''} onChangeText={(v) => setDraft({ ...draft, from: v })} placeholder="2026-01-01" style={{ flex: 1 }} />
-            <Field label="Sampai" value={draft.to ?? ''} onChangeText={(v) => setDraft({ ...draft, to: v })} placeholder="2026-01-31" style={{ flex: 1 }} />
+            <DateField label="Dari" value={draft.from ?? ''} onChange={(v) => setDraft({ ...draft, from: v })} style={{ flex: 1 }} testID="filter-from" />
+            <DateField label="Sampai" value={draft.to ?? ''} onChange={(v) => setDraft({ ...draft, to: v })} style={{ flex: 1 }} testID="filter-to" />
           </View>
           <Field label="Nomor HP" value={draft.phone ?? ''} onChangeText={(v) => setDraft({ ...draft, phone: v })} keyboardType="phone-pad" placeholder="08xx" />
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -176,6 +179,7 @@ export default function TransaksiScreen() {
             <Button title="Terapkan" variant="ink" style={{ flex: 1 }} onPress={() => apply(draft)} />
           </View>
         </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );

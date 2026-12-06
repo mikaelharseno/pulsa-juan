@@ -35,8 +35,8 @@ export function setUpdateRequiredHandler(fn: typeof onUpdateRequired) {
   onUpdateRequired = fn;
 }
 
-let onAuthDenied: (() => void) | null = null;
-export function setAuthDeniedHandler(fn: () => void) {
+let onAuthDenied: ((err: ApiError) => void) | null = null;
+export function setAuthDeniedHandler(fn: (err: ApiError) => void) {
   onAuthDenied = fn;
 }
 
@@ -73,7 +73,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown;
   }
   if (!res.ok) {
     const err = new ApiError(res.status, parsed);
-    if (err.authDenied && onAuthDenied) onAuthDenied();
+    if (err.authDenied && onAuthDenied) onAuthDenied(err);
     if (res.status === 426 && onUpdateRequired) onUpdateRequired({ min: String(parsed?.minAppVersion ?? ''), url: String(parsed?.appDownloadUrl ?? '') });
     throw err;
   }

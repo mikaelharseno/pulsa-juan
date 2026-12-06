@@ -1,13 +1,14 @@
 import { useRouter } from 'expo-router';
 import { formatNumberId, formatRp, parseRp } from 'pulsa-juan-common';
 import React, { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { useAgentConfig, useCreateTopUp } from '../../src/api/hooks';
 import { AmountField, Button, Card, Chip, Screen } from '../../src/components/ui';
 import { colors, font } from '../../src/theme';
 
-const QUICK = [50000, 100000, 200000, 500000];
+const QUICK = [50000, 100000, 200000, 400000, 1000000];
 
 export default function TopUpAmountScreen() {
   const router = useRouter();
@@ -21,7 +22,7 @@ export default function TopUpAmountScreen() {
 
   return (
     <Screen title="Isi Saldo">
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         <Card>
           <AmountField label="Jumlah Deposit" value={amount} onChange={(n) => setRaw(n ? String(n) : '')} placeholder={min} autoFocus error={error} hint={`Minimal ${formatRp(min)}, maksimal ${formatRp(max)}`} />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
@@ -40,7 +41,7 @@ export default function TopUpAmountScreen() {
         <Text style={{ color: colors.muted, fontSize: font.small, marginTop: 12, lineHeight: 18 }}>
           Setelah memilih bank, Anda akan mendapat nominal transfer dengan 3 digit kode unik agar pembayaran cepat kami kenali.
         </Text>
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

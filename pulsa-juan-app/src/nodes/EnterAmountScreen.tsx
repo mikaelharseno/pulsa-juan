@@ -1,6 +1,7 @@
 import { EnterAmount, formatNumberId, formatRp, parseRp, validateStepInput } from 'pulsa-juan-common';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { AmountField, Button, Chip } from '../components/ui';
 import { colors, font } from '../theme';
@@ -20,7 +21,7 @@ export default function EnterAmountScreen({ node, packages, prefixes, markupTota
   const extras = n.adminFee + markupTotal;
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+    <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
       {n.subtitle ? <Text style={{ color: colors.muted, fontSize: font.body, marginBottom: 12 }}>{n.subtitle}</Text> : null}
       <AmountField label={n.label} value={amount} onChange={(v) => setRaw(v ? String(v) : '')} placeholder={n.min} autoFocus error={error} hint={`Minimal ${formatRp(n.min)}, maksimal ${formatRp(n.max)}, kelipatan ${formatRp(n.step)}`} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}>
@@ -34,6 +35,6 @@ export default function EnterAmountScreen({ node, packages, prefixes, markupTota
         </Text>
       ) : null}
       <Button title="Lanjut" disabled={!canNext} onPress={() => onComplete({ nodeId: n.id, type: 'EnterAmount', amount })} />
-    </ScrollView>
+    </KeyboardAwareScrollView>
   );
 }

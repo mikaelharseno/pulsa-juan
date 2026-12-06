@@ -1,6 +1,7 @@
 import { formatRp } from 'pulsa-juan-common';
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { useDeleteSellPrice, useHome, useSavedSellPrices, useSaveSellMargins, useSellMargins } from '../src/api/hooks';
 import { Button, Card, ErrorView, Field, KeyValue, Loading, Screen, SectionTitle } from '../src/components/ui';
@@ -39,7 +40,7 @@ export default function HargaJualScreen() {
 
   return (
     <Screen title="Harga Jual">
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         <Card style={{ marginBottom: 12 }}>
           <Text style={{ color: colors.ink2, fontSize: font.body, marginBottom: 12 }}>
             Isi untung Anda per transaksi. Harga jual ke pelanggan = harga beli + untung. Dipakai untuk menghitung keuntungan di Rekap — harga yang Anda bayar tidak berubah.
@@ -73,7 +74,7 @@ export default function HargaJualScreen() {
         {msg ? <Text style={{ color: colors.primary, marginBottom: 8 }}>{msg}. Berlaku untuk transaksi berikutnya.</Text> : null}
         <Button title="Simpan" loading={save.isPending} onPress={submit} />
         <View style={{ height: 24 }} />
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

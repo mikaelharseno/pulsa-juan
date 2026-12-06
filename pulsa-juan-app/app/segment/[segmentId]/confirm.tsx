@@ -3,7 +3,8 @@ import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { computeTotal, describeSteps, formatRp } from 'pulsa-juan-common';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, ScrollView, Text, View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { ApiError, post } from '../../../src/api/client';
 import { useAgentConfig, useInvalidateMoney, useMe, useSavedSellPrices, useSellMargins, useTree } from '../../../src/api/hooks';
@@ -110,7 +111,7 @@ export default function ConfirmScreen() {
 
   return (
     <Screen title="Konfirmasi">
-      <ScrollView>
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         <Card style={{ marginBottom: 12 }}>
           <SectionTitle>{tree.data!.segment.label}</SectionTitle>
           {view.rows!.map((r, i) => (
@@ -126,7 +127,7 @@ export default function ConfirmScreen() {
         </Card>
         <Card style={{ marginBottom: 12 }}>
           <Field
-            label="Harga jual ke pelanggan"
+            label="Harga ke pelanggan (untuk rekap)"
             value={sellText ?? ''}
             onChangeText={(v) => setSellText(v.replace(/\D/g, ''))}
             keyboardType="number-pad"
@@ -157,7 +158,7 @@ export default function ConfirmScreen() {
           {!enough ? <Button title="Isi Saldo" variant="outline" style={{ flex: 1 }} onPress={() => router.push('/topup/amount')} /> : null}
           <Button title="Bayar" style={{ flex: 1 }} disabled={!enough} loading={submit.isPending && !pinOpen} onPress={() => { submit.reset(); setPinOpen(true); }} />
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
       <PinSheet
         visible={pinOpen}
         hasPin={!!me.data?.hasPin}

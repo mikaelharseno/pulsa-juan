@@ -91,6 +91,8 @@ export interface LedgerEntry {
   balanceAfter: number;
   referenceId: string | null;
   note: string | null;
+  /** Transfer note (catatan) the sender typed on a TRANSFER row; absent on other rows and from a backend before 1.5.0. */
+  transferNote?: string | null;
   createdAt: string;
 }
 
@@ -140,7 +142,7 @@ export interface AgentConfig {
   prefixes: PrefixEntry[];
   bankAccounts: { bank: BankTransfer; accountNumber: string; accountName: string }[];
   /** static QRIS top-ups; absent on older servers */
-  qris?: { enabled: boolean; feePercent: number; feeAbove: number };
+  qris?: { enabled: boolean; feePercent: number; feeAbove: number; maxAmount?: number };
   /** whatsapp = CS Komplain (orders), financeWhatsapp = CS Finance (top-ups) */
   cs: { whatsapp: string; telegram: string; financeWhatsapp?: string };
   topUpMin: number;

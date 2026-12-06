@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAuth } from '../src/auth/useAuth';
@@ -25,6 +26,7 @@ export default function RootLayout() {
   const signedIn = !!token;
   return (
     <SafeAreaProvider>
+      <KeyboardProvider>
       <QueryClientProvider client={queryClient}>
         <StatusBar style="auto" />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
@@ -46,6 +48,7 @@ export default function RootLayout() {
         </Stack>
         <UpdateGate />
       </QueryClientProvider>
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }

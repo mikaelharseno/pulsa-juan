@@ -8,7 +8,8 @@ import {
   validateStepInput,
 } from 'pulsa-juan-common';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { Button, Field } from '../components/ui';
 import { colors, font } from '../theme';
@@ -33,7 +34,7 @@ export default function PhoneInputScreen({ node, prefixes, packages, session, on
   }, [raw, normalized, n, prefixes, packages, session.steps]);
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+    <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
       {n.subtitle ? <Text style={{ color: colors.muted, fontSize: font.body, marginBottom: 12 }}>{n.subtitle}</Text> : null}
       <Field
         label={n.label}
@@ -53,6 +54,6 @@ export default function PhoneInputScreen({ node, prefixes, packages, session, on
         }
       />
       <Button title="Lanjut" disabled={!canNext} onPress={() => onComplete({ nodeId: n.id, type: 'PhoneNumberInput', phoneNumber: normalized })} />
-    </ScrollView>
+    </KeyboardAwareScrollView>
   );
 }

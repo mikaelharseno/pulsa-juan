@@ -55,6 +55,9 @@ export default function SaldoHistoryScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: font.rowLabel, fontWeight: '600', color: colors.ink }}>{t.label}</Text>
                   <Text style={{ fontSize: font.rowSub, color: colors.muted, marginTop: 1 }} numberOfLines={1}>{item.note ?? '-'}</Text>
+                  {item.transferNote ? (
+                    <Text style={{ fontSize: font.rowSub, color: colors.ink2, marginTop: 1, fontStyle: 'italic' }} numberOfLines={2}>Catatan: {item.transferNote}</Text>
+                  ) : null}
                   <Text style={{ fontSize: font.tiny, color: colors.subtle, marginTop: 1 }}>{fmtDate(item.createdAt)}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>

@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { isValidPin } from 'pulsa-juan-common';
 import React, { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { useChangePin, useMe } from '../src/api/hooks';
 import { Button, Card, CodeInput, Screen } from '../src/components/ui';
@@ -21,7 +22,7 @@ export default function ChangePinScreen() {
 
   return (
     <Screen title={hasPin ? 'Ubah PIN' : 'Buat PIN'}>
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         <Card>
           <Text style={{ color: colors.muted, fontSize: font.small, marginBottom: 14 }}>PIN 6 angka dipakai untuk masuk ke aplikasi dengan nomor HP Anda.</Text>
           {hasPin ? <CodeInput label="PIN lama" secure value={oldPin} onChange={setOldPin} autoFocus /> : null}
@@ -35,7 +36,7 @@ export default function ChangePinScreen() {
             <Button title="Simpan PIN" loading={change.isPending} disabled={!valid} onPress={() => change.mutate({ oldPin: hasPin ? oldPin : undefined, newPin: pin })} />
           )}
         </Card>
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

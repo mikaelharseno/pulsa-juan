@@ -5,6 +5,20 @@ isi berupa poin `- ` yang ditampilkan di landing page (Riwayat versi), jadi tuli
 Sebelum rilis: naikkan `expo.version` dan `expo.android.versionCode` di `app.json`, tambah bagian
 baru di sini, commit, lalu `npm run release:android`.
 
+## 1.5.0 (versionCode 11) — 2026-12-06
+- Masuk lebih mudah: isi nomor HP dulu, lalu PIN. Nomor yang belum terdaftar langsung diarahkan ke Daftar
+- Form Daftar: kolom wajib bertanda *, tombol Daftar langsung menunjukkan kolom yang belum diisi, dan password bisa diintip
+- Keyboard tidak lagi menutupi kolom isian dan pop-up
+- Satu akun hanya bisa masuk di satu HP; masuk di HP baru akan mengeluarkan HP lama
+- Salah PIN 3 kali harus menunggu 1 menit; salah PIN 10 kali akun dikunci dan saldo dibekukan, hubungi CS lewat WhatsApp untuk membuka
+- Filter Riwayat Transaksi kini punya kalender untuk memilih tanggal
+- Catatan transfer kini tampil di Riwayat Saldo
+- Top up QRIS gratis biaya admin, maksimal Rp 400.000
+- Pilihan nominal top up: 50.000, 100.000, 200.000, 400.000 dan 1.000.000
+- Tombol Klaim Komisi di Beranda kini langsung mengklaim komisi
+- Kode referral otomatis huruf besar
+- Di konfirmasi pembelian: "Harga ke pelanggan (untuk rekap)"
+
 ## 1.4.2 (versionCode 10) — 2026-12-02
 - Ikon SMS dan Telepon kini menggeser baris kategori ke kategori SMS atau Telepon yang dipilih
 - Tombol muat ulang saldo kini juga ada di Profil

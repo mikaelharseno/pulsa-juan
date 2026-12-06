@@ -1,18 +1,14 @@
-import { Ionicons } from '@expo/vector-icons';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { useRouter } from 'expo-router';
 import { formatRp } from 'pulsa-juan-common';
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { useRekap, useSellMargins } from '../../src/api/hooks';
-import { Button, Card, Chip, ErrorView, Field, KeyValue, Loading, Screen, SectionTitle } from '../../src/components/ui';
+import { DateField, isoDate as iso } from '../../src/components/DateField';
+import { Button, Card, Chip, ErrorView, KeyValue, Loading, Screen, SectionTitle } from '../../src/components/ui';
 import { colors, font } from '../../src/theme';
 
-function iso(d: Date) {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 function daysAgo(n: number) {
   const d = new Date();
   d.setDate(d.getDate() - n);
@@ -30,7 +26,6 @@ export default function RekapScreen() {
   const [preset, setPreset] = useState('today');
   const [custom, setCustom] = useState({ from: daysAgo(6), to: iso(new Date()) });
   const [applied, setApplied] = useState(custom);
-  const [picking, setPicking] = useState<'from' | 'to' | null>(null);
   const range = useMemo(() => {
     const p = PRESETS.find((x) => x.key === preset)!;
     return preset === 'custom' ? applied : { from: p.from(), to: p.to() };
@@ -42,7 +37,7 @@ export default function RekapScreen() {
 
   return (
     <Screen title="Rekap" back={false}>
-      <ScrollView>
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {PRESETS.map((p) => (
             <Chip key={p.key} label={p.label} selected={preset === p.key} onPress={() => setPreset(p.key)} />
@@ -52,33 +47,11 @@ export default function RekapScreen() {
           <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-end' }}>
             {(['from', 'to'] as const).map((k) => (
               <View key={k} style={{ flex: 1 }}>
-                <Field
-                  label={k === 'from' ? 'Dari' : 'Sampai'}
-                  value={custom[k]}
-                  onChangeText={(v) => setCustom({ ...custom, [k]: v })}
-                  placeholder="YYYY-MM-DD"
-                  right={
-                    <Pressable onPress={() => setPicking(k)} hitSlop={10} accessibilityLabel="Pilih tanggal">
-                      <Ionicons name="calendar-outline" size={20} color={colors.tealDark} />
-                    </Pressable>
-                  }
-                />
+                <DateField label={k === 'from' ? 'Dari' : 'Sampai'} value={custom[k]} onChange={(v) => setCustom({ ...custom, [k]: v })} />
               </View>
             ))}
             <Button title="OK" style={{ marginBottom: 14, paddingHorizontal: 18 }} onPress={() => setApplied(custom)} />
           </View>
-        ) : null}
-        {picking ? (
-          <DateTimePicker
-            value={/^\d{4}-\d{2}-\d{2}$/.test(custom[picking]) ? new Date(custom[picking] + 'T00:00:00') : new Date()}
-            mode="date"
-            maximumDate={new Date()}
-            onChange={(e, date) => {
-              const k = picking;
-              setPicking(null);
-              if (e.type === 'set' && date) setCustom({ ...custom, [k]: iso(date) });
-            }}
-          />
         ) : null}
         <Text style={{ color: colors.muted, fontSize: font.small, marginBottom: 8 }}>
           {range.from} s/d {range.to}
@@ -126,7 +99,7 @@ export default function RekapScreen() {
             ) : null}
           </>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

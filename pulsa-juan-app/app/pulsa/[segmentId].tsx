@@ -3,7 +3,8 @@ import * as Contacts from 'expo-contacts';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { detectProvider, isValidIndoMobile, normalizeIndonesianMobile, PROVIDER_LABELS } from 'pulsa-juan-common';
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { useAgentConfig, useHome } from '../../src/api/hooks';
 import { Button, Field, Screen } from '../../src/components/ui';
@@ -39,7 +40,7 @@ export default function PulsaRouterScreen() {
 
   return (
     <Screen title={self?.label ?? 'Pulsa'}>
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled">
         <Text style={{ color: colors.muted, fontSize: font.body, marginBottom: 12 }}>Masukkan nomor HP tujuan; paket operatornya langsung ditampilkan.</Text>
         <Field
           label="Nomor HP"
@@ -67,7 +68,7 @@ export default function PulsaRouterScreen() {
           disabled={!valid || !target}
           onPress={() => router.replace({ pathname: '/segment/[segmentId]', params: { segmentId: target!.id, phone: normalized, ...(self?.openKind ? { kind: self.openKind } : {}) } })}
         />
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }
