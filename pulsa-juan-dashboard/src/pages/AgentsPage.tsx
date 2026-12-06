@@ -13,6 +13,9 @@ export interface AgentRow {
   googleSub: string | null; referrer: { id: string; name: string } | null;
 }
 
+/** Cash still to collect from an agent: hutang minus saldo; above 0 means the agent owes a deposit. */
+const toCollect = (r: AgentRow) => Number(r.hutang) - Number(r.saldo);
+
 export default function AgentsPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
@@ -22,7 +25,7 @@ export default function AgentsPage() {
     queryFn: async () => (await api.get<{ agents: AgentRow[] }>('/admin/agents', { params: { search: search || undefined, status } })).data.agents,
   });
   const { sorted, sort, toggleSort } = useTableSort(q.data ?? [], {
-    name: (r) => r.name, saldo: (r) => r.saldo, hutang: (r) => r.hutang, poin: (r) => r.poin, saldoKomisi: (r) => r.saldoKomisi, joinedAt: (r) => new Date(r.joinedAt),
+    name: (r) => r.name, saldo: (r) => r.saldo, hutang: (r) => r.hutang, toCollect: (r) => toCollect(r), poin: (r) => r.poin, saldoKomisi: (r) => r.saldoKomisi, joinedAt: (r) => new Date(r.joinedAt),
   });
 
   return (
@@ -31,7 +34,7 @@ export default function AgentsPage() {
         <>
           <TextField size="small" placeholder="Cari nama / HP / NIK / email / kode" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 280 }} autoFocus />
           <Select size="small" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <MenuItem value="ALL">Semua</MenuItem><MenuItem value="ACTIVE">Aktif</MenuItem><MenuItem value="DISABLED">Nonaktif</MenuItem>
+            <MenuItem value="ALL">Semua</MenuItem><MenuItem value="ACTIVE">Aktif</MenuItem><MenuItem value="DISABLED">Nonaktif</MenuItem><MenuItem value="NEEDS_COLLECTION">Butuh Ditagih</MenuItem>
           </Select>
         </>
       } />
@@ -45,6 +48,7 @@ export default function AgentsPage() {
               <TableCell>Status</TableCell>
               <SortableCell label="Saldo" sortKey="saldo" sort={sort} onToggle={toggleSort} align="right" />
               <SortableCell label="Hutang" sortKey="hutang" sort={sort} onToggle={toggleSort} align="right" />
+              <SortableCell label="Butuh Ditagih (Hutang − Saldo)" sortKey="toCollect" sort={sort} onToggle={toggleSort} align="right" />
               <SortableCell label="Poin" sortKey="poin" sort={sort} onToggle={toggleSort} align="right" />
               <SortableCell label="Komisi diterima" sortKey="saldoKomisi" sort={sort} onToggle={toggleSort} align="right" />
               <TableCell>Kode referral</TableCell>
@@ -61,6 +65,7 @@ export default function AgentsPage() {
                 <TableCell><StatusChip status={r.status} /></TableCell>
                 <TableCell align="right">{fmtRp(r.saldo)}</TableCell>
                 <TableCell align="right" sx={{ color: r.hutang > 0 ? 'error.main' : undefined }}>{fmtRp(r.hutang)}</TableCell>
+                <TableCell align="right" sx={toCollect(r) > 0 ? { color: 'error.main', fontWeight: 700 } : { color: 'text.secondary' }}>{toCollect(r) > 0 ? fmtRp(toCollect(r)) : '–'}</TableCell>
                 <TableCell align="right">{r.poin}</TableCell>
                 <TableCell align="right">{fmtRp(r.saldoKomisi)}</TableCell>
                 <TableCell><code>{r.commisionUniqueId}</code></TableCell>
@@ -68,7 +73,7 @@ export default function AgentsPage() {
                 <TableCell>{fmtDate(r.joinedAt)}</TableCell>
               </TableRow>
             ))}
-            {q.isSuccess && sorted.length === 0 && <TableRow><TableCell colSpan={11} align="center" sx={{ py: 4, color: 'text.secondary' }}>Tidak ada agen</TableCell></TableRow>}
+            {q.isSuccess && sorted.length === 0 && <TableRow><TableCell colSpan={12} align="center" sx={{ py: 4, color: 'text.secondary' }}>Tidak ada agen</TableCell></TableRow>}
           </TableBody>
         </Table>
       </Paper>

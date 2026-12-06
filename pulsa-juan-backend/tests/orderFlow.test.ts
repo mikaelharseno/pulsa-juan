@@ -25,7 +25,7 @@ async function order(token: string, code: string, extra: Record<string, unknown>
 }
 
 describe('purchase PIN', () => {
-  it('is checked when sent, required once the setting is on, and locks after 5 wrong tries', async () => {
+  it('is checked when sent, required once the setting is on, and waits a minute from the 3rd wrong try', async () => {
     const { token, agent } = await registerAgent('Pinner');
     await giveSaldo(agent.id, 500_000);
 
@@ -43,11 +43,13 @@ describe('purchase PIN', () => {
     expect(missing.status).toBe(400);
     expect(missing.body.code).toBe('PIN_REQUIRED');
 
-    for (let i = 0; i < 4; i++) expect((await order(token, 'XL_10K', { pin: '111222' })).body.code).toBe('PIN_INVALID');
-    expect((await order(token, 'XL_10K', { pin: '111222' })).body.code).toBe('PIN_LOCKED');
-    expect((await order(token, 'XL_10K', { pin: TEST_PIN })).body.code).toBe('PIN_LOCKED');
-    // the same lock guards changing the PIN
-    expect((await request(app).put('/api/agent/me/pin').set(auth(token)).send({ oldPin: TEST_PIN, newPin: '135792' })).body.code).toBe('PIN_LOCKED');
+    // the right PIN above cleared the earlier miss, so this starts at 1
+    expect((await order(token, 'XL_10K', { pin: '111222' })).body.code).toBe('PIN_INVALID');
+    expect((await order(token, 'XL_10K', { pin: '111222' })).body.code).toBe('PIN_INVALID');
+    expect((await order(token, 'XL_10K', { pin: '111222' })).body.code).toBe('PIN_WAIT');
+    expect((await order(token, 'XL_10K', { pin: TEST_PIN })).body.code).toBe('PIN_WAIT');
+    // the same wait guards changing the PIN
+    expect((await request(app).put('/api/agent/me/pin').set(auth(token)).send({ oldPin: TEST_PIN, newPin: '135792' })).body.code).toBe('PIN_WAIT');
 
     await prisma.agent.update({ where: { id: agent.id }, data: { pinLockedUntil: null } });
     expect((await order(token, 'XL_10K', { pin: TEST_PIN })).status).toBe(201);

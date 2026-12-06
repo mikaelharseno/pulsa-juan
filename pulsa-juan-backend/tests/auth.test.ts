@@ -103,19 +103,26 @@ describe('sign-up without OTP', () => {
 });
 
 describe('PIN', () => {
-  it('logs in with phone + PIN, locks after 5 misses, resets via OTP', async () => {
+  it('logs in with phone + PIN; from the 3rd miss each try waits a minute; a right PIN clears it; resets via OTP', async () => {
     const { phone } = await registerAgent('Pinny');
     const ok = await pinLogin(phone, TEST_PIN);
     expect(ok.status).toBe(200);
     expect(ok.body.token).toBeTruthy();
 
-    for (let i = 4; i >= 1; i--) {
+    for (const left of [9, 8]) {
       const r = await pinLogin(phone, '111222');
       expect(r.status).toBe(401);
-      expect(r.body.attemptsLeft).toBe(i);
+      expect(r.body).toMatchObject({ code: 'PIN_INVALID', attemptsLeft: left });
     }
-    expect((await pinLogin(phone, '111222')).body.code).toBe('PIN_LOCKED');
-    expect((await pinLogin(phone, TEST_PIN)).body.code).toBe('PIN_LOCKED');
+    const third = await pinLogin(phone, '111222');
+    expect(third.body).toMatchObject({ code: 'PIN_WAIT', attemptsLeft: 7 });
+    expect(new Date(third.body.waitUntil).getTime()).toBeGreaterThan(Date.now() + 50_000);
+    // even the right PIN waits until the minute is over
+    expect((await pinLogin(phone, TEST_PIN)).body.code).toBe('PIN_WAIT');
+
+    await prisma.agent.update({ where: { phone }, data: { pinLockedUntil: null } });
+    expect((await pinLogin(phone, TEST_PIN)).status).toBe(200);
+    expect(await prisma.agent.findUniqueOrThrow({ where: { phone } })).toMatchObject({ pinFailedAttempts: 0, pinLockedUntil: null });
 
     const reset = await request(app).post('/api/agent/auth/pin/reset').send({ otpTicket: await otpTicket(phone, 'RESET_PIN'), pin: '902817' });
     expect(reset.status).toBe(200);

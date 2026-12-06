@@ -1,4 +1,4 @@
-import { formatRp, kodeUnikBase, nextKodeUnik, qrisFee, toInternationalMobile } from 'pulsa-juan-common';
+import { formatRp, kodeUnikBase, nextKodeUnik, toInternationalMobile } from 'pulsa-juan-common';
 import { z } from 'zod';
 
 import { Agent, AdminRole, BankCode, Prisma, TopUpStatus } from '../../prisma/generated';
@@ -70,9 +70,8 @@ export async function withBankDetails<T extends { bank: BankCode | null; qrisCod
 const QRIS_LOCK = 7_042_026;
 
 /**
- * Picks how the agent pays. QRIS adds the admin fee (above Rp 500.000) to the
- * transfer and reserves room on the least-used static QRIS; switching back to
- * a bank drops both.
+ * Picks how the agent pays. QRIS (no admin fee, only up to StoreConfig.qrisMaxAmount) reserves
+ * room on the least-used static QRIS; switching back to a bank drops that reservation.
  */
 export async function selectBank(agentId: string, id: string, bank: BankCode) {
   const order = await ownTopUp(agentId, id);
@@ -84,12 +83,15 @@ export async function selectBank(agentId: string, id: string, bank: BankCode) {
     const updated = await prisma.topUpOrder.update({ where: { id }, data: { bank, qrisCodeId: null, adminFee: 0, totalTransfer: base } });
     return withBankDetails(updated);
   }
-  const fee = qrisFee(Number(order.amount));
+  const { qrisMaxAmount } = await getConfig();
+  if (Number(order.amount) > qrisMaxAmount) {
+    throw badRequest(`QRIS tidak tersedia untuk nominal di atas ${formatRp(qrisMaxAmount)}. Silakan pilih transfer bank.`, 'QRIS_OVER_MAX', { qrisMaxAmount });
+  }
   const updated = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${QRIS_LOCK})`;
-    const code = await pickQrisCode(tx, base + fee, order.id);
+    const code = await pickQrisCode(tx, base, order.id);
     if (!code) throw badRequest('QRIS sedang tidak tersedia. Silakan pilih transfer bank.', 'QRIS_UNAVAILABLE');
-    return tx.topUpOrder.update({ where: { id }, data: { bank, qrisCodeId: code.id, adminFee: fee, totalTransfer: base + fee } });
+    return tx.topUpOrder.update({ where: { id }, data: { bank, qrisCodeId: code.id, adminFee: 0, totalTransfer: base } });
   });
   return withBankDetails(updated);
 }

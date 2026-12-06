@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import * as c from '../controller/agent.controller';
 import { appVersionGate } from '../lib/appVersion';
+import { rateLimitPerIp } from '../lib/rateLimit';
 import { authenticateAgent } from '../middleware/authenticateAgent';
 
 const router = Router();
@@ -14,6 +15,7 @@ router.post('/auth/login', c.postLogin);
 router.post('/auth/google', c.postGoogle);
 router.post('/auth/otp/request', c.postOtpRequest);
 router.post('/auth/otp/verify', c.postOtpVerify);
+router.post('/auth/phone-status', rateLimitPerIp(30, 60_000), c.postPhoneStatus);
 router.post('/auth/login/pin', c.postPinLogin);
 router.post('/auth/pin/reset', c.postPinReset);
 router.get('/config', c.getAgentConfig);

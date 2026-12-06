@@ -1,5 +1,4 @@
 import { Request, Response } from 'express';
-import { QRIS_FEE_ABOVE, QRIS_FEE_PERCENT } from 'pulsa-juan-common';
 import { z } from 'zod';
 
 import { prisma } from '../../prisma/client';
@@ -14,6 +13,8 @@ import {
   loginAgent,
   loginSchema,
   loginWithPin,
+  phoneStatus,
+  phoneStatusSchema,
   pinChangeSchema,
   pinLoginSchema,
   pinResetSchema,
@@ -62,6 +63,10 @@ export const postOtpRequest = asyncHandler(async (req: Request, res: Response) =
 
 export const postOtpVerify = asyncHandler(async (req: Request, res: Response) => {
   res.json(await verifyOtp(parse(otpVerifySchema, req.body)));
+});
+
+export const postPhoneStatus = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await phoneStatus(parse(phoneStatusSchema, req.body)));
 });
 
 export const postPinLogin = asyncHandler(async (req: Request, res: Response) => {
@@ -124,7 +129,8 @@ export const getAgentConfig = asyncHandler(async (req: Request, res: Response) =
   const [config, prefixes, qrisOn] = await Promise.all([getConfig(), getPrefixEntries(), qrisEnabled()]);
   res.json({
     ...publicConfig(config, { mandiri: appAtLeast(req, MANDIRI_APP_VERSION) }),
-    qris: { enabled: qrisOn, feePercent: QRIS_FEE_PERCENT, feeAbove: QRIS_FEE_ABOVE },
+    // feePercent / feeAbove stay for apps older than 1.5.0; QRIS has no admin fee any more
+    qris: { enabled: qrisOn, feePercent: 0, feeAbove: 0, maxAmount: config.qrisMaxAmount },
     prefixes,
     configVersion: config.updatedAt.getTime(),
   });

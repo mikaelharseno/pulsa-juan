@@ -1,14 +1,16 @@
 import bcrypt from 'bcrypt';
+import { randomUUID } from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
-import { isValidNik, isValidPin, normalizeIndonesianMobile } from 'pulsa-juan-common';
+import { isValidIndoMobile, isValidNik, isValidPin, normalizeIndonesianMobile } from 'pulsa-juan-common';
 import { z } from 'zod';
 
 import { Agent, Prisma } from '../../prisma/generated';
 import { prisma } from '../../prisma/client';
-import { badRequest, conflict, unauthorized } from '../lib/errors';
+import { badRequest, conflict, HttpError, unauthorized } from '../lib/errors';
 import { randomCode } from '../lib/ids';
 import { AgentClaims } from '../interfaces/http';
+import { getConfig } from './config.service';
 import { normalizePhoneOrThrow, readOtpTicket } from './otp/otp.service';
 import { findReferrer, resolveMarkup } from './referral.service';
 import { districtLabel, domicileData, domicileSchema } from './region.service';
@@ -17,8 +19,14 @@ export type AgentRow = Agent;
 
 const TOKEN_TTL = '365d';
 const GOOGLE_TICKET_TTL = '30m';
-export const PIN_MAX_ATTEMPTS = 5;
-export const PIN_LOCK_MS = 15 * 60 * 1000;
+/** Wrong PINs in a row after which every next try must wait PIN_WAIT_MS. */
+export const PIN_WAIT_AFTER = 3;
+/** Wait between PIN tries once PIN_WAIT_AFTER wrong PINs are reached. */
+export const PIN_WAIT_MS = 60 * 1000;
+/** Wrong PINs in a row that lock the account (no sign-in, saldo frozen) until an admin unlocks it. */
+export const PIN_LOCK_AFTER = 10;
+/** Saldo freeze reason written when the account locks; admin unlock lifts only a freeze with this reason. */
+export const PIN_LOCK_REASON = 'Salah PIN 10 kali';
 
 const pinField = z.string().trim().refine(isValidPin, 'PIN harus 6 angka, tidak boleh sama semua atau berurutan');
 const nikField = z.string().trim().refine(isValidNik, 'NIK harus 16 angka');
@@ -46,6 +54,8 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+export const phoneStatusSchema = z.object({ phone: z.string().trim().min(8).max(20) });
+
 export const pinLoginSchema = z.object({
   phone: z.string().trim().min(8).max(20),
   pin: z.string().trim().regex(/^\d{6}$/, 'PIN 6 angka'),
@@ -70,9 +80,15 @@ export const profileUpdateSchema = z.object({
   domicile: domicileSchema.optional(),
 });
 
-function signAgentToken(agentId: string) {
-  const claims: AgentClaims = { kind: 'agent', agentId };
+function signAgentToken(agentId: string, sid: string) {
+  const claims: AgentClaims = { kind: 'agent', agentId, sid };
   return jwt.sign(claims, process.env.TOKEN_SECRET!, { expiresIn: TOKEN_TTL });
+}
+
+/** Error for a locked account (10 wrong PINs): carries the CS WhatsApp number the app links to. */
+export async function accountLockedError() {
+  const { csWhatsapp } = await getConfig();
+  return new HttpError(403, 'Akun dikunci karena salah PIN 10 kali. Hubungi CS untuk membuka.', 'ACCOUNT_LOCKED', { csWhatsapp });
 }
 
 export async function uniqueCommissionId(): Promise<string> {
@@ -118,12 +134,38 @@ export async function agentProfile(agent: Agent) {
   };
 }
 
+/**
+ * Sign-in: give the agent a new session id, which signs out every other phone
+ * (one account, one phone), and return the token carrying it.
+ */
 async function session(agent: Agent) {
-  return { token: signAgentToken(agent.id), agent: await agentProfile(agent) };
+  const sid = randomUUID();
+  await prisma.agent.update({ where: { id: agent.id }, data: { sessionId: sid } });
+  return { token: signAgentToken(agent.id, sid), agent: await agentProfile(agent) };
 }
 
-function assertActive(agent: Agent) {
+/** Refuse a sign-in for a disabled account or one locked by 10 wrong PINs. */
+async function assertActive(agent: Agent) {
   if (agent.status === 'DISABLED') throw badRequest('Akun dinonaktifkan. Hubungi CS.');
+  if (agent.pinLockedAt) throw await accountLockedError();
+}
+
+/**
+ * Sign-in step 1: whether the number has an account, whether it has a PIN and whether it is
+ * locked. The app sends an unknown number to Daftar and a known one to the PIN step.
+ */
+export async function phoneStatus(input: z.infer<typeof phoneStatusSchema>) {
+  const phone = normalizeIndonesianMobile(input.phone);
+  if (!isValidIndoMobile(phone)) throw badRequest('Nomor HP tidak valid');
+  const agent = await prisma.agent.findUnique({ where: { phone }, select: { pinHash: true, pinLockedAt: true, status: true } });
+  const { csWhatsapp } = await getConfig();
+  return {
+    registered: !!agent,
+    hasPin: !!agent?.pinHash,
+    locked: !!agent?.pinLockedAt,
+    disabled: agent?.status === 'DISABLED',
+    csWhatsapp,
+  };
 }
 
 // ---- Google ----
@@ -197,7 +239,7 @@ export async function googleLogin(input: z.infer<typeof googleSchema>) {
       profile: { name: g.name, email },
     };
   }
-  assertActive(agent);
+  await assertActive(agent);
   return { needsPhone: false as const, ...(await session(agent)) };
 }
 
@@ -247,32 +289,62 @@ export async function loginAgent(identifier: string, password: string) {
   const agent = await prisma.agent.findUnique({ where });
   if (!agent || !agent.passwordHash) return null;
   if (!(await bcrypt.compare(password, agent.passwordHash))) return null;
-  assertActive(agent);
+  await assertActive(agent);
   return session(agent);
 }
 
 type ErrorFactory = typeof unauthorized;
 
 /**
- * Checks a PIN with the shared lockout: PIN_MAX_ATTEMPTS wrong tries lock it
- * for PIN_LOCK_MS. `fail` picks the HTTP status (login 401, in-app checks 400
- * so the app does not treat a typo as a signed-out session).
+ * Checks a PIN against the shared lockout (meeting 5 Dec 2026), for sign-in, purchases, transfers
+ * and PIN changes alike. `fail` picks the HTTP status (login 401, in-app checks 400 so the app does
+ * not treat a typo as a signed-out session).
+ * - A locked account (10 wrong PINs) is refused with ACCOUNT_LOCKED.
+ * - While a wait is running (from the 3rd wrong PIN on), the try is refused with PIN_WAIT and `waitUntil`.
+ * - A wrong PIN counts up; the 3rd and later start a 60-second wait, the 10th locks the account,
+ *   freezes its saldo and signs out every phone.
+ * - A right PIN clears the count and the wait.
  */
 async function checkPin(agent: Agent, pin: string, fail: ErrorFactory, wrongMessage: string): Promise<void> {
   if (!agent.pinHash) throw fail(wrongMessage, 'PIN_INVALID');
+  if (agent.pinLockedAt) throw await accountLockedError();
   if (agent.pinLockedUntil && agent.pinLockedUntil.getTime() > Date.now()) {
-    const minutes = Math.ceil((agent.pinLockedUntil.getTime() - Date.now()) / 60000);
-    throw fail(`PIN terkunci. Coba lagi dalam ${minutes} menit atau reset PIN.`, 'PIN_LOCKED', { lockedUntil: agent.pinLockedUntil });
+    const seconds = Math.ceil((agent.pinLockedUntil.getTime() - Date.now()) / 1000);
+    throw fail(`Tunggu ${seconds} detik sebelum mencoba PIN lagi.`, 'PIN_WAIT', {
+      waitUntil: agent.pinLockedUntil,
+      attemptsLeft: PIN_LOCK_AFTER - agent.pinFailedAttempts,
+    });
   }
   if (!(await bcrypt.compare(pin, agent.pinHash))) {
-    const attempts = agent.pinFailedAttempts + 1;
-    const lock = attempts >= PIN_MAX_ATTEMPTS;
-    await prisma.agent.update({
+    // atomic count, so two quick tries can't both read the same number
+    const { pinFailedAttempts: attempts } = await prisma.agent.update({
       where: { id: agent.id },
-      data: lock ? { pinFailedAttempts: 0, pinLockedUntil: new Date(Date.now() + PIN_LOCK_MS) } : { pinFailedAttempts: attempts },
+      data: { pinFailedAttempts: { increment: 1 } },
+      select: { pinFailedAttempts: true },
     });
-    if (lock) throw fail('PIN salah 5 kali. PIN terkunci 15 menit.', 'PIN_LOCKED');
-    throw fail(wrongMessage, 'PIN_INVALID', { attemptsLeft: PIN_MAX_ATTEMPTS - attempts });
+    if (attempts >= PIN_LOCK_AFTER) {
+      const now = new Date();
+      await prisma.agent.update({
+        where: { id: agent.id },
+        data: {
+          pinLockedAt: now,
+          pinLockedUntil: null,
+          sessionId: randomUUID(),
+          ...(agent.saldoFrozenAt ? {} : { saldoFrozenAt: now, saldoFrozenReason: PIN_LOCK_REASON, saldoFrozenById: null }),
+        },
+      });
+      throw await accountLockedError();
+    }
+    const attemptsLeft = PIN_LOCK_AFTER - attempts;
+    if (attempts >= PIN_WAIT_AFTER) {
+      const waitUntil = new Date(Date.now() + PIN_WAIT_MS);
+      await prisma.agent.update({ where: { id: agent.id }, data: { pinLockedUntil: waitUntil } });
+      throw fail(`${wrongMessage}. Tunggu 1 menit sebelum mencoba lagi. Sisa ${attemptsLeft} percobaan sebelum akun dikunci.`, 'PIN_WAIT', {
+        waitUntil,
+        attemptsLeft,
+      });
+    }
+    throw fail(wrongMessage, 'PIN_INVALID', { attemptsLeft });
   }
   if (agent.pinFailedAttempts > 0 || agent.pinLockedUntil) {
     await prisma.agent.update({ where: { id: agent.id }, data: { pinFailedAttempts: 0, pinLockedUntil: null } });
@@ -284,8 +356,9 @@ export async function loginWithPin(input: z.infer<typeof pinLoginSchema>) {
   const phone = normalizeIndonesianMobile(input.phone);
   const agent = await prisma.agent.findUnique({ where: { phone } });
   if (!agent || !agent.pinHash) throw unauthorized('Nomor HP atau PIN salah', 'PIN_INVALID');
-  await checkPin(agent, input.pin, unauthorized, 'Nomor HP atau PIN salah');
-  assertActive(agent);
+  if (agent.pinLockedAt) throw await accountLockedError();
+  await checkPin(agent, input.pin, unauthorized, 'PIN salah');
+  await assertActive(agent);
   const fresh = await prisma.agent.findUniqueOrThrow({ where: { id: agent.id } });
   return session(fresh);
 }
@@ -301,11 +374,14 @@ export async function verifyAgentPin(agentId: string, pin: string | undefined) {
 /** Forgot PIN: OTP (RESET_PIN) proves the phone; sets the new PIN and logs in. */
 export async function resetPin(input: z.infer<typeof pinResetSchema>) {
   const phone = readOtpTicket(input.otpTicket, 'RESET_PIN');
+  const locked = await prisma.agent.findUnique({ where: { phone }, select: { pinLockedAt: true } });
+  // an account locked by 10 wrong PINs is opened only by CS, not by resetting the PIN
+  if (locked?.pinLockedAt) throw await accountLockedError();
   const agent = await prisma.agent.update({
     where: { phone },
     data: { pinHash: await bcrypt.hash(input.pin, 10), pinFailedAttempts: 0, pinLockedUntil: null },
   });
-  assertActive(agent);
+  await assertActive(agent);
   return session(agent);
 }
 

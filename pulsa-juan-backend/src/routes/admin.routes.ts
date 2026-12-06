@@ -22,6 +22,7 @@ router.put('/agents/:id', requireRole('OWNER', 'ADMIN'), c.putAgent);
 router.post('/agents/:id/adjust-saldo', requireRole('OWNER', 'ADMIN'), c.postAdjustSaldo);
 router.post('/agents/:id/freeze', requireRole('OWNER', 'ADMIN'), c.postFreezeSaldo);
 router.post('/agents/:id/unfreeze', requireRole('OWNER', 'ADMIN'), c.postUnfreezeSaldo);
+router.post('/agents/:id/unlock-pin', requireRole('OWNER', 'ADMIN'), c.postUnlockPin);
 router.post('/agents/:id/hutang-payment', requireRole('OWNER'), c.postHutangPayment);
 router.post('/agents/:id/transfer-commission-id', requireRole('OWNER'), c.postTransferCommissionId);
 
@@ -56,7 +57,7 @@ router.post('/packages/import', requireRole('OWNER', 'ADMIN'), c.postPackagesImp
 router.put('/packages/:id', requireRole('OWNER', 'ADMIN'), c.putPackage);
 router.delete('/packages/:id', requireRole('OWNER'), c.deletePackage);
 router.get('/pricing', c.getPricing);
-router.put('/pricing', requireRole('OWNER', 'ADMIN'), c.putPricing);
+router.put('/pricing', requireRole('OWNER'), c.putPricing);
 
 router.get('/provider-prefixes', c.getPrefixes);
 router.post('/provider-prefixes', requireRole('OWNER', 'ADMIN'), c.postPrefix);
@@ -68,9 +69,9 @@ router.get('/kyc', c.getKycList);
 router.get('/kyc/:id/files/:kind', c.getKycFile);
 router.put('/kyc/:id', requireRole('OWNER', 'ADMIN'), c.putKyc);
 router.get('/qris', c.getQris);
-router.post('/qris', requireRole('OWNER', 'ADMIN'), c.postQris);
-router.put('/qris/:id', requireRole('OWNER', 'ADMIN'), c.putQris);
-router.delete('/qris/:id', requireRole('OWNER', 'ADMIN'), c.deleteQris);
+router.post('/qris', requireRole('OWNER'), c.postQris);
+router.put('/qris/:id', requireRole('OWNER'), c.putQris);
+router.delete('/qris/:id', requireRole('OWNER'), c.deleteQris);
 router.post('/uploads', c.postUpload);
 
 router.get('/product-updater', requireRole('OWNER', 'ADMIN'), c.getProductUpdaterInfo);

@@ -12,7 +12,7 @@ import { TopUpsTable } from '../components/TopUpsTable';
 import { TransactionsTable } from '../components/TransactionsTable';
 import type { AgentRow } from './AgentsPage';
 
-interface LedgerEntry { id: string; type: string; delta: number; balanceAfter: number; note: string | null; referenceId: string | null; createdAt: string }
+interface LedgerEntry { id: string; type: string; delta: number; balanceAfter: number; note: string | null; transferNote?: string | null; referenceId: string | null; createdAt: string }
 
 interface AgentDetail {
   id: string; name: string; email: string | null; phone: string; nik: string | null; avatarUrl: string | null; status: string;
@@ -21,6 +21,7 @@ interface AgentDetail {
   confirmationCodeExpiresAt: string | null; confirmationCodePurpose: string | null; confirmationCodeSentAt: string | null; phoneVerifiedAt: string | null;
   joinedAt: string; createdAt: string; updatedAt: string;
   saldoFrozenAt: string | null; saldoFrozenReason: string | null;
+  pinLockedAt: string | null;
   kycStatus: 'NONE' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   domicileLabel: string | null; domicileSource: string | null; domicileLat: number | null; domicileLng: number | null; referrerSetAt: string | null;
   upline: { commisionAmount: number; agent: { id: string; name: string; commisionUniqueId: string } } | null;
@@ -65,7 +66,7 @@ function LedgerTable({ agentId }: { agentId: string }) {
                 <TableCell>{LEDGER_LABEL[l.type] ?? l.type}</TableCell>
                 <TableCell align="right" sx={{ color: l.delta < 0 ? 'error.main' : 'success.main', fontWeight: 600 }}>{l.delta > 0 ? '+' : ''}{fmtRp(l.delta)}</TableCell>
                 <TableCell align="right">{fmtRp(l.balanceAfter)}</TableCell>
-                <TableCell>{l.note}</TableCell>
+                <TableCell>{l.note}{l.transferNote && <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>Catatan: {l.transferNote}</Typography>}</TableCell>
               </TableRow>
             ))}
             {q.isSuccess && rows.length === 0 && <TableRow><TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>Belum ada mutasi</TableCell></TableRow>}
@@ -127,6 +128,7 @@ export default function AgentDetailPage() {
     mutationFn: async () => (await api.post(`/admin/agents/${id}/${a?.saldoFrozenAt ? 'unfreeze' : 'freeze'}`, a?.saldoFrozenAt ? {} : { reason: freezeReason })).data,
     onSuccess: () => { refresh(); setFreeze(false); setFreezeReason(''); },
   });
+  const unlockM = useMutation({ mutationFn: async () => (await api.post(`/admin/agents/${id}/unlock-pin`)).data, onSuccess: refresh });
   const statusM = useMutation({ mutationFn: async (s: string) => (await api.put(`/admin/agents/${id}`, { status: s })).data, onSuccess: refresh });
   const a = detail.data;
   if (detail.isError) return <Typography color="error">{errMsg(detail.error)}</Typography>;
@@ -148,8 +150,14 @@ export default function AgentDetailPage() {
         <Chip size="small" label={`Poin ${a.poin}`} />
         <Chip size="small" label={`Komisi belum diklaim ${fmtRp(a.unclaimedCommission)}`} />
         {a.saldoFrozenAt && <Chip size="small" color="error" label={`Saldo dibekukan: ${a.saldoFrozenReason ?? ''}`} title={`sejak ${fmtDate(a.saldoFrozenAt)}`} />}
+        {a.pinLockedAt && <Chip size="small" color="error" label="Akun dikunci: salah PIN 10 kali" title={`sejak ${fmtDate(a.pinLockedAt)}`} />}
         <Box sx={{ flex: 1 }} />
         <Button size="small" variant="outlined" onClick={() => setAdjust(true)}>Sesuaikan saldo</Button>
+        {role !== 'STAFF' && a.pinLockedAt && (
+          <Button size="small" variant="contained" color="success" disabled={unlockM.isPending} onClick={() => { if (window.confirm(`Buka kunci akun ${a.name}? Saldo yang dibekukan karena salah PIN ikut dicairkan.`)) unlockM.mutate(); }}>
+            Buka kunci PIN
+          </Button>
+        )}
         {role !== 'STAFF' && <Button size="small" variant="outlined" color={a.saldoFrozenAt ? 'success' : 'error'} onClick={() => setFreeze(true)}>{a.saldoFrozenAt ? 'Cairkan saldo' : 'Bekukan saldo'}</Button>}
         <Button size="small" variant="outlined" color={a.status === 'ACTIVE' ? 'error' : 'success'} onClick={() => statusM.mutate(a.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE')}>{a.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}</Button>
         {role === 'OWNER' && <Button size="small" variant="outlined" onClick={() => setHutang(true)} disabled={a.hutang <= 0}>Bayar hutang</Button>}

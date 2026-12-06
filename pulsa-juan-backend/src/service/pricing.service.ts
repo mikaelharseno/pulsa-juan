@@ -1,7 +1,7 @@
 import { PackagePublic, SegmentTree } from 'pulsa-juan-common';
 import { z } from 'zod';
 
-import { Prisma } from '../../prisma/generated';
+import { AdminRole, Prisma } from '../../prisma/generated';
 import { prisma } from '../../prisma/client';
 import { badRequest, notFound } from '../lib/errors';
 import { audit } from './audit.service';
@@ -60,7 +60,11 @@ export const pricingQuerySchema = z.object({
   includeInactive: z.enum(['1', 'true']).optional(),
 });
 
-export async function listPricing(query: z.infer<typeof pricingQuerySchema>) {
+/**
+ * Rows for the Harga Agen / Komisi sheets. A non-OWNER gets no harga modal and no upline
+ * commission, so the margin can't be worked out from the response.
+ */
+export async function listPricing(query: z.infer<typeof pricingQuerySchema>, role: AdminRole = 'OWNER') {
   const where: Prisma.PackageWhereInput = {};
   if (!query.includeInactive) where.isActive = true;
   if (query.category) where.category = query.category;
@@ -94,10 +98,12 @@ export async function listPricing(query: z.infer<typeof pricingQuerySchema>) {
   return {
     categories: categories.map((c) => c.category),
     upline,
-    rows: rows.map(({ agentOverrides, ...p }) => {
+    rows: rows.map(({ agentOverrides, hargaBeli, ...p }) => {
       const o = (agentOverrides as { hargaAgen: number | null; commission: number | null }[] | undefined)?.[0];
+      if (role !== 'OWNER') return { ...p, override: query.agentId ? { hargaAgen: o?.hargaAgen ?? null, commission: o?.commission ?? null } : null };
       return {
         ...p,
+        hargaBeli,
         override: query.agentId ? { hargaAgen: o?.hargaAgen ?? null, commission: o?.commission ?? null } : null,
         // null on "Semua agen"; 0 for an agent without upline
         uplineCommission: query.agentId ? (uplineOverrides ? Math.max(0, uplineOverrides.get(p.id) ?? p.commission) : 0) : null,

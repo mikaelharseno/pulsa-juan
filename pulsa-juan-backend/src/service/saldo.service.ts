@@ -43,16 +43,28 @@ export async function creditSaldo(tx: Tx, agentId: string, amount: number, type:
   return Number(agent.saldo);
 }
 
-/** Saldo mutations, newest first (agent "Riwayat Saldo" + admin detail tab). */
+/**
+ * Saldo mutations, newest first (agent "Riwayat Saldo" + admin detail tab). A TRANSFER row also
+ * gets `transferNote`, the catatan the sender typed, for sender and receiver alike.
+ */
 export async function listLedger(agentId: string, page = 1, pageSize = 30) {
   const [total, entries] = await Promise.all([
     prisma.saldoLedger.count({ where: { agentId } }),
     prisma.saldoLedger.findMany({ where: { agentId }, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
   ]);
+  const transferIds = entries.filter((e) => e.type === 'TRANSFER' && e.referenceId).map((e) => e.referenceId!);
+  const notes = transferIds.length
+    ? new Map((await prisma.saldoTransfer.findMany({ where: { id: { in: transferIds } }, select: { id: true, note: true } })).map((t) => [t.id, t.note]))
+    : new Map<string, string | null>();
   return {
     total,
     page,
     pageSize,
-    entries: entries.map((e) => ({ ...e, delta: Number(e.delta), balanceAfter: Number(e.balanceAfter) })),
+    entries: entries.map((e) => ({
+      ...e,
+      delta: Number(e.delta),
+      balanceAfter: Number(e.balanceAfter),
+      transferNote: e.type === 'TRANSFER' && e.referenceId ? notes.get(e.referenceId) || null : null,
+    })),
   };
 }

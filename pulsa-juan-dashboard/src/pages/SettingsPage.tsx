@@ -13,7 +13,7 @@ import { QrisCard } from '../components/QrisCard';
 
 interface Config {
   appName: string; csWhatsapp: string; csFinanceWhatsapp: string; csTelegram: string; topUpMin: number; topUpMax: number; topUpExpiryHours: number;
-  briAccountNumber: string; briAccountName: string; bcaAccountNumber: string; bcaAccountName: string; mandiriAccountNumber: string; mandiriAccountName: string; minAppVersion: string; appDownloadUrl: string; banners: { imageUrl: string; linkUrl?: string }[]; maxReferralMarkup: number; requirePurchasePin: boolean;
+  briAccountNumber: string; briAccountName: string; bcaAccountNumber: string; bcaAccountName: string; mandiriAccountNumber: string; mandiriAccountName: string; minAppVersion: string; appDownloadUrl: string; banners: { imageUrl: string; linkUrl?: string }[]; maxReferralMarkup: number; requirePurchasePin: boolean; qrisMaxAmount: number;
 }
 interface Prefix { id: string; prefix: string; provider: string; isActive: boolean }
 
@@ -23,14 +23,16 @@ export default function SettingsPage() {
   const q = useQuery({ queryKey: ['admin-config'], queryFn: async () => (await api.get<Config>('/admin/config')).data });
   const [form, setForm] = useState<Config | null>(null);
   useEffect(() => { if (q.data) setForm(q.data); }, [q.data]);
-  const save = useMutation({ mutationFn: async () => (await api.put('/admin/config', { ...form, topUpMin: Number(form!.topUpMin), topUpMax: Number(form!.topUpMax), topUpExpiryHours: Number(form!.topUpExpiryHours) })).data, onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-config'] }) });
+  const save = useMutation({ mutationFn: async () => (await api.put('/admin/config', { ...form, topUpMin: Number(form!.topUpMin), topUpMax: Number(form!.topUpMax), topUpExpiryHours: Number(form!.topUpExpiryHours), qrisMaxAmount: Number(form!.qrisMaxAmount) })).data, onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-config'] }) });
   const prefixes = useQuery({ queryKey: ['admin-prefixes'], queryFn: async () => (await api.get<{ prefixes: Prefix[] }>('/admin/provider-prefixes')).data.prefixes });
   const [newPrefix, setNewPrefix] = useState({ prefix: '', provider: 'TELKOMSEL' });
   const addPrefix = useMutation({ mutationFn: async () => (await api.post('/admin/provider-prefixes', newPrefix)).data, onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-prefixes'] }); setNewPrefix({ prefix: '', provider: 'TELKOMSEL' }); } });
   const delPrefix = useMutation({ mutationFn: async (id: string) => api.delete(`/admin/provider-prefixes/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-prefixes'] }) });
   const canEdit = role !== 'STAFF';
+  // bank accounts ("atas nama" = the PT name) and QRIS: superadmin only (meeting 5 Dec 2026)
+  const isOwner = role === 'OWNER';
   if (!form) return null;
-  const f = (k: keyof Config) => ({ value: String(form[k] ?? ''), onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value }), size: 'small' as const, fullWidth: true, disabled: !canEdit });
+  const f = (k: keyof Config, editable = canEdit) => ({ value: String(form[k] ?? ''), onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value }), size: 'small' as const, fullWidth: true, disabled: !editable });
   const moveBanner = (i: number, d: number) => { const b = [...form.banners]; const j = i + d; if (j < 0 || j >= b.length) return; [b[i], b[j]] = [b[j], b[i]]; setForm({ ...form, banners: b }); };
 
   return (
@@ -42,13 +44,15 @@ export default function SettingsPage() {
         <Grid item xs={12} md={6}>
           <Paper sx={{ p: 2 }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>Rekening tujuan top up</Typography>
+            {!isOwner && <Alert severity="info" sx={{ mb: 1.5 }}>Hanya superadmin (OWNER) yang bisa mengubah rekening dan QRIS.</Alert>}
             <Grid container spacing={1.5}>
-              <Grid item xs={6}><TextField label="No. rekening BRI" {...f('briAccountNumber')} /></Grid>
-              <Grid item xs={6}><TextField label="Atas nama (BRI)" {...f('briAccountName')} /></Grid>
-              <Grid item xs={6}><TextField label="No. rekening BCA" {...f('bcaAccountNumber')} /></Grid>
-              <Grid item xs={6}><TextField label="Atas nama (BCA)" {...f('bcaAccountName')} /></Grid>
-              <Grid item xs={6}><TextField label="No. rekening Mandiri" helperText="Muncul di aplikasi versi 1.3.0 ke atas" {...f('mandiriAccountNumber')} /></Grid>
-              <Grid item xs={6}><TextField label="Atas nama (Mandiri)" {...f('mandiriAccountName')} /></Grid>
+              <Grid item xs={6}><TextField label="No. rekening BRI" {...f('briAccountNumber', isOwner)} /></Grid>
+              <Grid item xs={6}><TextField label="Atas nama (BRI)" {...f('briAccountName', isOwner)} /></Grid>
+              <Grid item xs={6}><TextField label="No. rekening BCA" {...f('bcaAccountNumber', isOwner)} /></Grid>
+              <Grid item xs={6}><TextField label="Atas nama (BCA)" {...f('bcaAccountName', isOwner)} /></Grid>
+              <Grid item xs={6}><TextField label="No. rekening Mandiri" helperText="Muncul di aplikasi versi 1.3.0 ke atas" {...f('mandiriAccountNumber', isOwner)} /></Grid>
+              <Grid item xs={6}><TextField label="Atas nama (Mandiri)" {...f('mandiriAccountName', isOwner)} /></Grid>
+              <Grid item xs={6}><TextField label="Maks top up via QRIS (Rp)" type="number" helperText="Di atas nominal ini opsi QRIS tidak tersedia" {...f('qrisMaxAmount', isOwner)} /></Grid>
             </Grid>
             <Typography variant="subtitle1" sx={{ fontWeight: 700, mt: 3, mb: 1.5 }}>Customer service & aplikasi</Typography>
             <Grid container spacing={1.5}>
@@ -95,7 +99,7 @@ export default function SettingsPage() {
           </Paper>
         </Grid>
         <Grid item xs={12}>
-          <QrisCard canEdit={canEdit} />
+          <QrisCard canEdit={isOwner} />
         </Grid>
         <Grid item xs={12}>
           <Paper sx={{ p: 2 }}>

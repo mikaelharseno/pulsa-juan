@@ -11,6 +11,8 @@ export interface AdminClaims {
 export interface AgentClaims {
   kind: 'agent';
   agentId: string;
+  /** session id of the device signed in; absent on tokens from before one-phone-per-account */
+  sid?: string;
 }
 
 declare global {

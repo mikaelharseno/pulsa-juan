@@ -114,6 +114,9 @@ export const postFreezeSaldo = asyncHandler(async (req: Request, res: Response) 
 export const postUnfreezeSaldo = asyncHandler(async (req: Request, res: Response) => {
   res.json(toPlain(await agents.unfreezeSaldo(req.admin!.adminId, req.params.id)));
 });
+export const postUnlockPin = asyncHandler(async (req: Request, res: Response) => {
+  res.json(toPlain(await agents.unlockPin(req.admin!.adminId, req.params.id)));
+});
 export const getTransfers = asyncHandler(async (req: Request, res: Response) => {
   const q = parse(z.object({ status: z.string().optional(), agentId: z.string().optional() }), req.query);
   res.json({ transfers: await transfers.listTransfers(q) });
@@ -200,7 +203,7 @@ export const getPackages = asyncHandler(async (req: Request, res: Response) => {
   res.json({ packages: await pkg.listPackages({ category: req.query.category as string, q: req.query.q as string }) });
 });
 export const getPricing = asyncHandler(async (req: Request, res: Response) => {
-  res.json(await pricing.listPricing(parse(pricing.pricingQuerySchema, req.query)));
+  res.json(await pricing.listPricing(parse(pricing.pricingQuerySchema, req.query), req.admin!.role));
 });
 export const putPricing = asyncHandler(async (req: Request, res: Response) => {
   res.json(await pricing.updatePricing(req.admin!.adminId, parse(pricing.pricingUpdateSchema, req.body)));
@@ -238,7 +241,7 @@ export const getConfigHandler = asyncHandler(async (_req: Request, res: Response
   res.json(await getConfig());
 });
 export const putConfigHandler = asyncHandler(async (req: Request, res: Response) => {
-  res.json(await updateConfig(parse(configUpdateSchema, req.body)));
+  res.json(await updateConfig(parse(configUpdateSchema, req.body), req.admin!.role));
 });
 export const postUpload = asyncHandler(async (req: Request, res: Response) => {
   const file = singleFile(req, 'file');

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
+import { AdminRole } from '../../prisma/generated';
 import { prisma } from '../../prisma/client';
+import { forbidden } from '../lib/errors';
 import { resetAppVersionCache } from '../lib/appVersion';
 
 export const bannerSchema = z.object({
@@ -28,7 +30,13 @@ export const configUpdateSchema = z.object({
   banners: z.array(bannerSchema).max(10).optional(),
   maxReferralMarkup: z.number().int().min(0).max(100000).optional(),
   requirePurchasePin: z.boolean().optional(),
+  qrisMaxAmount: z.number().int().min(10000).max(100_000_000).optional(),
 });
+
+/** Tuple of every config key only an OWNER may change: the top-up bank accounts and the QRIS limit. */
+export const OWNER_ONLY_CONFIG_KEYS = [
+  'briAccountNumber', 'briAccountName', 'bcaAccountNumber', 'bcaAccountName', 'mandiriAccountNumber', 'mandiriAccountName', 'qrisMaxAmount',
+] as const;
 
 export type Banner = z.infer<typeof bannerSchema>;
 
@@ -36,8 +44,12 @@ export async function getConfig() {
   return prisma.storeConfig.upsert({ where: { id: 'singleton' }, update: {}, create: { id: 'singleton' } });
 }
 
-export async function updateConfig(data: z.infer<typeof configUpdateSchema>) {
+/** Save the store settings; refuse a non-OWNER who changes a bank account or the QRIS limit. */
+export async function updateConfig(data: z.infer<typeof configUpdateSchema>, role: AdminRole) {
   const current = await getConfig();
+  if (role !== 'OWNER' && OWNER_ONLY_CONFIG_KEYS.some((k) => data[k] !== undefined && data[k] !== current[k])) {
+    throw forbidden('Rekening dan QRIS hanya bisa diubah superadmin (OWNER)');
+  }
   const min = data.topUpMin ?? current.topUpMin;
   const max = data.topUpMax ?? current.topUpMax;
   if (min > max) throw new Error('Top up minimal tidak boleh melebihi maksimal');

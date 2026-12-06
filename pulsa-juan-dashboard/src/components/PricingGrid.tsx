@@ -21,10 +21,11 @@ export type PricingField = 'hargaAgen' | 'commission';
 
 interface Row {
   id: string; code: string; name: string; category: string; supplierName: string | null; isActive: boolean;
-  hargaBeli: number; hargaAgen: number; commission: number;
+  /** missing for a non-OWNER: the backend leaves the harga modal out */
+  hargaBeli?: number; hargaAgen: number; commission: number;
   override: { hargaAgen: number | null; commission: number | null } | null;
   /** what the picked agent's upline earns on this product (null on "Semua agen") */
-  uplineCommission: number | null;
+  uplineCommission?: number | null;
 }
 interface AgentOption { id: string; name: string; phone: string | null; commisionUniqueId: string }
 
@@ -36,7 +37,9 @@ const groupLabel = (g: string) => PRODUCT_TILES[g]?.label ?? g;
 
 export default function PricingGrid({ field, title, subtitle }: { field: PricingField; title: string; subtitle: string }) {
   const role = useRole();
-  const canEdit = role !== 'STAFF';
+  // prices, modal and margin are superadmin-only (meeting 5 Dec 2026); other admins only see the amounts
+  const canEdit = role === 'OWNER';
+  const showMargin = role === 'OWNER';
   const qc = useQueryClient();
   const [agent, setAgent] = useState<AgentOption | null>(null);
   const [agentSearch, setAgentSearch] = useState('');
@@ -61,7 +64,7 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
   const effective = (r: Row) => special(r) ?? r[field];
   // Harga Agen with an agent picked: what we keep on that agent's sale = its price − modal − its upline's commission
   const agentPrice = (r: Row) => (field === 'hargaAgen' ? effective(r) : r.override?.hargaAgen ?? r.hargaAgen);
-  const marginOf = (r: Row) => (field === 'hargaAgen' ? agentPrice(r) - r.hargaBeli - (r.uplineCommission ?? 0) : r.hargaAgen - r.hargaBeli - effective(r));
+  const marginOf = (r: Row) => (field === 'hargaAgen' ? agentPrice(r) - (r.hargaBeli ?? 0) - (r.uplineCommission ?? 0) : agentPrice(r) - (r.hargaBeli ?? 0) - effective(r));
   const groups = useMemo(() => [...new Set((sheet.data?.categories ?? []).map(groupOf))], [sheet.data]);
   const categories = useMemo(() => (sheet.data?.categories ?? []).filter((c) => !group || groupOf(c) === group), [sheet.data, group]);
   const filtered = useMemo(() => {
@@ -84,6 +87,12 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
   const save = useMutation({
     mutationFn: async (rows: { packageId: string; value: number | null }[]) =>
       (await api.put<{ updated: number }>('/admin/pricing', { agentId: agent?.id, field, rows })).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-pricing'] }),
+  });
+  // Komisi page: the default Harga Agen is editable here too; one agent's Harga Agen stays on the Harga Agen page
+  const saveDefaultHargaAgen = useMutation({
+    mutationFn: async (rows: { packageId: string; value: number | null }[]) =>
+      (await api.put<{ updated: number }>('/admin/pricing', { field: 'hargaAgen', rows })).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-pricing'] }),
   });
 
@@ -116,10 +125,12 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
         />
       } />
 
-      <Alert severity={agent ? 'warning' : 'info'} sx={{ mb: 2 }}>
-        {agent
+      <Alert severity={agent && canEdit ? 'warning' : 'info'} sx={{ mb: 2 }}>
+        {!canEdit
+          ? <>Hanya superadmin (OWNER) yang bisa mengubah {noun}. Halaman ini hanya untuk melihat{agent ? <> {noun} yang berlaku untuk <b>{agent.name}</b></> : ''}.</>
+          : agent
           ? <>Mengubah <b>{noun} spesial</b> untuk <b>{agent.name}</b>{field === 'commission' ? ' (yang ia terima saat mitranya membeli)' : ''}. Ketik angka di kolom <b>{field === 'hargaAgen' ? 'Harga spesial' : 'Komisi spesial'}</b> lalu klik <b>Simpan</b> (atau Enter); kosongkan lalu Simpan untuk kembali ke default. Baris kuning = spesial ({specialCount} produk).{field === 'hargaAgen' && <> Margin dikurangi komisi untuk upline-nya: {sheet.data?.upline ? <b>{sheet.data.upline.name}</b> : 'agen ini tanpa upline (komisi Rp 0)'}.</>}</>
-          : <>Mengubah <b>{noun} default</b> yang berlaku untuk semua agen. Untuk satu produk: ketik angka di kolom <b>{field === 'hargaAgen' ? 'Harga default' : 'Komisi default'}</b> lalu klik <b>Simpan</b> (atau Enter). Banyak produk sekaligus: <b>Ubah massal</b>. {field === 'commission' ? 'Komisi dibayar ke pengajak (upline) per transaksi sukses, dari margin kita. ' : ''}Upload daftar harga berikutnya di Product Updater menimpa {noun} default yang tertulis di filenya.</>}
+          : <>Mengubah <b>{noun} default</b> yang berlaku untuk semua agen. Untuk satu produk: ketik angka di kolom <b>{field === 'hargaAgen' ? 'Harga default' : 'Komisi default'}</b> lalu klik <b>Simpan</b> (atau Enter). Banyak produk sekaligus: <b>Ubah massal</b>. {field === 'commission' ? 'Komisi dibayar ke pengajak (upline) per transaksi sukses, dari margin kita. ' : ''}{field === 'commission' ? <>Harga agen default juga bisa diubah di kolom <b>Harga agen</b>. </> : ''}Upload CSV detail produk berikutnya di Product Updater menimpa {noun} default yang tertulis di filenya.</>}
       </Alert>
 
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
@@ -138,6 +149,7 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
         {canEdit && <Button variant="contained" disabled={!filtered.length} onClick={() => setBulkOpen(true)}>Ubah massal{selected.size ? ` (${selected.size})` : ''}</Button>}
       </Box>
       {save.isError && <Alert severity="error" sx={{ mb: 1 }}>{errMsg(save.error)}</Alert>}
+      {saveDefaultHargaAgen.isError && <Alert severity="error" sx={{ mb: 1 }}>{errMsg(saveDefaultHargaAgen.error)}</Alert>}
 
       <Paper sx={{ overflowX: 'auto' }}>
         <Table size="small" stickyHeader>
@@ -147,13 +159,13 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
               <SortableCell label="Kode" sortKey="code" sort={sort} onToggle={toggleSort} />
               <SortableCell label="Produk" sortKey="name" sort={sort} onToggle={toggleSort} />
               <SortableCell label="Kategori" sortKey="category" sort={sort} onToggle={toggleSort} />
-              <SortableCell label="Modal" sortKey="hargaBeli" sort={sort} onToggle={toggleSort} align="right" />
+              {showMargin && <SortableCell label="Modal" sortKey="hargaBeli" sort={sort} onToggle={toggleSort} align="right" />}
               {field === 'commission' && <SortableCell label="Harga agen" sortKey="hargaAgen" sort={sort} onToggle={toggleSort} align="right" />}
               <SortableCell label={field === 'hargaAgen' ? 'Harga default' : 'Komisi default'} sortKey={field} sort={sort} onToggle={toggleSort} align="right" />
               {agent && <SortableCell label={field === 'hargaAgen' ? 'Harga spesial' : 'Komisi spesial'} sortKey="special" sort={sort} onToggle={toggleSort} align="right" />}
               {agent && <SortableCell label="Berlaku" sortKey="effective" sort={sort} onToggle={toggleSort} align="right" />}
-              {field === 'hargaAgen' && agent && <SortableCell label="Komisi upline" sortKey="upline" sort={sort} onToggle={toggleSort} align="right" />}
-              <SortableCell label={field === 'hargaAgen' ? (agent ? 'Margin − komisi upline' : 'Margin') : 'Margin − komisi'} sortKey="margin" sort={sort} onToggle={toggleSort} align="right" />
+              {showMargin && field === 'hargaAgen' && agent && <SortableCell label="Komisi upline" sortKey="upline" sort={sort} onToggle={toggleSort} align="right" />}
+              {showMargin && <SortableCell label={<b>{field === 'hargaAgen' ? (agent ? 'Margin − komisi upline' : 'Margin') : 'Margin − komisi'}</b>} sortKey="margin" sort={sort} onToggle={toggleSort} align="right" />}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -168,8 +180,14 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
                   <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{r.code}</TableCell>
                   <TableCell sx={{ minWidth: 200 }}>{r.name}</TableCell>
                   <TableCell sx={{ fontSize: 11, color: 'text.secondary', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.category}>{r.category}</TableCell>
-                  <TableCell align="right">{fmtRp(r.hargaBeli)}</TableCell>
-                  {field === 'commission' && <TableCell align="right">{fmtRp(r.hargaAgen)}</TableCell>}
+                  {showMargin && <TableCell align="right">{fmtRp(r.hargaBeli ?? 0)}</TableCell>}
+                  {field === 'commission' && (
+                    <TableCell align="right" title={agent ? 'Harga agen untuk agen ini diubah di tab Harga Agen' : undefined}>
+                      {agent || !canEdit ? fmtRp(agentPrice(r)) : (
+                        <MoneyCell value={r.hargaAgen} allowEmpty={false} onCommit={(v) => saveDefaultHargaAgen.mutateAsync([{ packageId: r.id, value: v }])} />
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell align="right">
                     {agent || !canEdit ? fmtRp(r[field]) : (
                       <MoneyCell value={r[field]} allowEmpty={false} onCommit={(v) => save.mutateAsync([{ packageId: r.id, value: v }])} />
@@ -183,8 +201,8 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
                     </TableCell>
                   )}
                   {agent && <TableCell align="right" sx={{ fontWeight: sp !== null ? 700 : 400 }}>{fmtRp(effective(r))}</TableCell>}
-                  {field === 'hargaAgen' && agent && <TableCell align="right" sx={{ color: 'text.secondary' }}>{fmtRp(r.uplineCommission ?? 0)}</TableCell>}
-                  <TableCell align="right" sx={{ color: margin < 0 ? 'error.main' : 'text.secondary' }}>{fmtRp(margin)}</TableCell>
+                  {showMargin && field === 'hargaAgen' && agent && <TableCell align="right" sx={{ color: 'text.secondary' }}>{fmtRp(r.uplineCommission ?? 0)}</TableCell>}
+                  {showMargin && <TableCell align="right" sx={{ fontWeight: 700, color: margin < 0 ? 'error.main' : 'text.primary' }}>{fmtRp(margin)}</TableCell>}
                 </TableRow>
               );
             })}

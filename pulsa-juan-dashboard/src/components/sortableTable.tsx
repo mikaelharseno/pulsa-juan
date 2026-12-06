@@ -41,7 +41,7 @@ export function useTableSort<T>(rows: T[], accessors: { [key: string]: (row: T) 
   return { sorted, sort, toggleSort };
 }
 
-export function SortableCell({ label, sortKey, sort, onToggle, align }: { label: string; sortKey: string; sort: SortState | null; onToggle: (key: string) => void; align?: 'left' | 'right' | 'center' }) {
+export function SortableCell({ label, sortKey, sort, onToggle, align }: { label: React.ReactNode; sortKey: string; sort: SortState | null; onToggle: (key: string) => void; align?: 'left' | 'right' | 'center' }) {
   const active = sort?.key === sortKey;
   return (
     <TableCell align={align} sortDirection={active ? sort!.dir : false}>

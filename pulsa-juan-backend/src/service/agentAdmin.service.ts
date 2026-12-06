@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AgentStatus, Prisma } from '../../prisma/generated';
 import { prisma } from '../../prisma/client';
 import { badRequest, conflict, notFound } from '../lib/errors';
+import { PIN_LOCK_REASON } from './agentAuth.service';
 import { audit } from './audit.service';
 import { creditSaldo, debitSaldo } from './saldo.service';
 import { districtLabel } from './region.service';
@@ -21,9 +22,14 @@ export const adjustSaldoSchema = z.object({
   note: z.string().trim().min(1).max(200),
 });
 
+/**
+ * Agents for the Agen tab. `status` is ALL, ACTIVE, DISABLED or NEEDS_COLLECTION; the last one
+ * lists every agent, active or not, whose hutang is larger than its saldo (money still to collect).
+ */
 export async function listAgents(q: { search?: string; status?: string }) {
   const where: Prisma.AgentWhereInput = {};
-  if (q.status && q.status !== 'ALL') where.status = q.status as AgentStatus;
+  if (q.status === 'NEEDS_COLLECTION') where.hutang = { gt: prisma.agent.fields.saldo };
+  else if (q.status && q.status !== 'ALL') where.status = q.status as AgentStatus;
   if (q.search) {
     where.OR = [
       { name: { contains: q.search, mode: 'insensitive' } },
@@ -69,6 +75,7 @@ export async function getAgentDetail(id: string) {
     pinHash: _pin,
     confirmationCode: _c,
     confirmationCodeAttempts: _ca,
+    sessionId: _sid,
     referrer,
     ...safe
   } = agent;
@@ -127,6 +134,25 @@ export async function freezeSaldo(adminId: string, id: string, input: z.infer<ty
   });
   if (res.count === 0) throw notFound('Agen tidak ditemukan');
   await audit(adminId, 'AGENT_SALDO_FREEZE', 'Agent', id, input);
+  return getAgentDetail(id);
+}
+
+/**
+ * Open an account locked by 10 wrong PINs: clear the lock, the wrong-PIN count and the wait, and
+ * lift the saldo freeze only when the lock set it (a freeze an admin set stays).
+ */
+export async function unlockPin(adminId: string, id: string) {
+  const agent = await prisma.agent.findUnique({ where: { id }, select: { pinLockedAt: true, saldoFrozenReason: true } });
+  if (!agent) throw notFound('Agen tidak ditemukan');
+  const lockFroze = agent.saldoFrozenReason === PIN_LOCK_REASON;
+  await prisma.agent.update({
+    where: { id },
+    data: {
+      pinLockedAt: null, pinFailedAttempts: 0, pinLockedUntil: null,
+      ...(lockFroze ? { saldoFrozenAt: null, saldoFrozenReason: null, saldoFrozenById: null } : {}),
+    },
+  });
+  await audit(adminId, 'AGENT_PIN_UNLOCK', 'Agent', id, { lockedAt: agent.pinLockedAt, saldoUnfrozen: lockFroze });
   return getAgentDetail(id);
 }
 

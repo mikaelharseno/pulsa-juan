@@ -134,6 +134,10 @@ model Agent {
   pinHash           String?
   pinFailedAttempts Int       @default(0)
   pinLockedUntil    DateTime?
+  /// set at the 10th wrong PIN in a row: every sign-in is refused until an admin unlocks the account
+  pinLockedAt       DateTime?
+  /// id of the one signed-in device; the JWT carries it as `sid`, and a new sign-in replaces it
+  sessionId         String?
   /// bcrypt hash of the last OTP sent to this phone (never plaintext)
   confirmationCode          String?
   confirmationCodeExpiresAt DateTime?
@@ -460,6 +464,8 @@ model Package {
   /// JENIS from the Product Updater file; the category's chip carries it in the tile tree
   kind         PackageKind?
   isActive     Boolean   @default(true)
+  /// set when the product left the supplier's list but has orders: hidden everywhere and not buyable
+  archivedAt   DateTime?
   sortOrder    Int       @default(0)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -564,6 +570,8 @@ model StoreConfig {
   appDownloadUrl    String   @default("https://pulsa-juan-landing.mikaelharseno.workers.dev/download/pulsa-juan.apk")
   /// true = every purchase needs the agent's PIN (turn on once agents run an app that asks for it)
   requirePurchasePin Boolean @default(false)
+  /// largest top-up amount that can be paid by QRIS
+  qrisMaxAmount      Int     @default(400000)
   /// live check: minimum shift of the face area's colour toward each flash (chromaticity, 0–1)
   livenessMinShift   Float   @default(0.012)
   /// Product Updater default margin: agent price = roundUp(cost + fixed + cost * percent / 100, roundTo)
