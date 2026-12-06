@@ -106,7 +106,7 @@ describe('product updater', () => {
     expect(bad.status).toBe(400);
   });
 
-  it('re-prices from a new sheet (the file wins over a hand-set price), deactivates and reactivates', async () => {
+  it('re-prices from a new sheet (the file wins over a hand-set price) but never Harga Modal; archives and brings back', async () => {
     const admin = await adminToken();
     // a price set by hand on the Paket page is no longer "locked": the next file sets it again
     const p12 = await prisma.package.findUniqueOrThrow({ where: { code: '12K' } });
@@ -116,15 +116,16 @@ describe('product updater', () => {
     const cheaper = INDOSAT.map((r) => (r.sku === 'DY3' ? { ...r, cost: 7600 } : r.sku === '12K' ? { ...r, cost: 13000 } : r)).filter((r) => r.sku !== 'IMA30');
     const preview = await request(app).post('/api/admin/product-updater/preview').set(auth(admin)).send(body(cheaper));
     const byCode = Object.fromEntries(preview.body.rows.map((r: { sku: string }) => [r.sku, r]));
-    expect(byCode.DY3).toMatchObject({ status: 'PRICE_CHANGED', oldCost: 8000, cost: 7600, agentPrice: 8100 });
+    // the HARGA MODAL a row carries is ignored on a product the app has: only the OtomaX TSV sets it
+    expect(byCode.DY3).toMatchObject({ status: 'PRICE_CHANGED', oldCost: 8000, cost: 8000, agentPrice: 8100 });
     expect(byCode['12K']).toMatchObject({ status: 'PRICE_CHANGED', oldAgentPrice: 14000, agentPrice: 13500 });
-    expect(byCode.IMA30.status).toBe('DEACTIVATED');
+    expect(byCode.IMA30.status).toBe('ARCHIVED');
     // only the uploaded operator: Tri packages are not touched
     expect(byCode.TDH1).toBeUndefined();
 
     await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(body(cheaper));
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'IMA30' } })).isActive).toBe(false);
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } })).hargaAgen).toBe(8100);
+    expect(await prisma.package.findUniqueOrThrow({ where: { code: 'IMA30' } })).toMatchObject({ isActive: false, archivedAt: expect.any(Date) });
+    expect(await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } })).toMatchObject({ hargaAgen: 8100, hargaBeli: 8000 });
     expect((await prisma.package.findUniqueOrThrow({ where: { code: '12K' } })).hargaAgen).toBe(13500);
     expect((await prisma.package.findUniqueOrThrow({ where: { code: 'TDH1' } })).isActive).toBe(true);
     const indosat = await prisma.segment.findUniqueOrThrow({ where: { slug: 'paket-indosat' }, include: { publishedVersion: true } });
@@ -133,6 +134,7 @@ describe('product updater', () => {
 
     const back = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(body(INDOSAT));
     expect(back.body.rows.find((r: { sku: string }) => r.sku === 'IMA30').status).toBe('REACTIVATED');
+    expect(await prisma.package.findUniqueOrThrow({ where: { code: 'IMA30' } })).toMatchObject({ isActive: true, archivedAt: null });
   });
 
   it('never touches non-OtomaX packages and flags bad rows', async () => {
@@ -156,98 +158,103 @@ describe('product updater', () => {
   });
 });
 
-describe('market reference mode', () => {
+describe('Detail Produk CSV (meeting 5 Dec 2026)', () => {
   const XL = [
-    { provider: 'XL', sku: 'X10', name: 'Xl 10.000', category: 'Pulsa', cost: 10944 },
-    { provider: 'XL', sku: 'XDH3', name: '3GB Full 24 Jam 30 Hari', category: 'XL Data All jaringan 24 Jam 30 Hari', cost: 24450 },
+    { provider: 'XL', sku: 'X10', name: 'Xl 10.000', category: 'Pulsa', agentPrice: 11500 },
+    { provider: 'XL', sku: 'XDH3', name: '3GB Full 24 Jam 30 Hari', category: 'XL Data All jaringan 24 Jam 30 Hari', agentPrice: 25000 },
   ];
-  const market = (rows: unknown[]) => ({ ...body(rows), codeType: 'MARKET' });
 
-  it('imports as manual PSR-<code> packages and builds the Paket XL tile', async () => {
+  it('a new product needs a Harga Modal above 0 before apply', async () => {
     const admin = await adminToken();
-    const res = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(market(XL));
+    const preview = await request(app).post('/api/admin/product-updater/preview').set(auth(admin)).send(raw(XL));
+    expect(preview.body.rows.map((r: { status: string; needsCost: boolean }) => [r.status, r.needsCost])).toEqual([['NEW', true], ['NEW', true]]);
+    const refused = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(raw(XL));
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('NEW_PRODUCT_COST_MISSING');
+    expect(await prisma.package.count({ where: { code: { in: ['X10', 'XDH3'] } } })).toBe(0);
+
+    const withCost = XL.map((r) => ({ ...r, cost: r.sku === 'X10' ? 10944 : 24450 }));
+    const res = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(raw(withCost));
     expect(res.status).toBe(200);
-    expect(res.body.summary.NEW).toBe(2);
-    const x10 = await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-X10' } });
-    expect(x10).toMatchObject({ supplierName: 'Pasar', supplierSku: null, provider: 'XL', category: 'XL_PULSA', hargaBeli: 10944, hargaAgen: 11500 });
-    expect(res.body.segments[0]).toMatchObject({ slug: 'paket-xl', published: true });
-    // long competitor group names still give valid ids (≤ 40 chars)
+    expect(await prisma.package.findUniqueOrThrow({ where: { code: 'X10' } })).toMatchObject({ supplierName: 'OtomaX', supplierSku: 'X10', hargaBeli: 10944, hargaAgen: 11500, isActive: true });
+    // long group names still give valid ids (≤ 40 chars) and category keys (≤ 60)
     const xl = await prisma.segment.findUniqueOrThrow({ where: { slug: 'paket-xl' }, include: { publishedVersion: true } });
-    const ids = Object.keys((xl.publishedVersion!.tree as { nodes: object }).nodes);
-    expect(ids.every((id) => id.length <= 40)).toBe(true);
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-XDH3' } })).category.length).toBeLessThanOrEqual(60);
+    expect(Object.keys((xl.publishedVersion!.tree as { nodes: object }).nodes).every((id) => id.length <= 40)).toBe(true);
+    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'XDH3' } })).category.length).toBeLessThanOrEqual(60);
     const history = await request(app).get('/api/admin/product-updater').set(auth(admin));
-    expect(history.body.history[0].summary.codeType).toBe('MARKET');
+    expect(history.body.history[0].summary.source).toBe('DETAIL_PRODUK');
   });
 
-  it('modes never deactivate each other; same code can exist in both', async () => {
+  it('keeps Tidak Aktif as set on the Paket page and leaves that product out of the tile', async () => {
     const admin = await adminToken();
-    // market sheet that happens to contain an OtomaX code for Indosat
-    const res = await request(app)
-      .post('/api/admin/product-updater/apply')
-      .set(auth(admin))
-      .send(market([{ provider: 'INDOSAT', sku: 'DY3', name: 'pasar DY3', category: 'HARIAN', cost: 7900 }]));
-    expect(res.body.summary.NEW).toBe(1);
-    expect(res.body.summary.DEACTIVATED).toBe(0);
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } })).isActive).toBe(true);
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-DY3' } })).supplierName).toBe('Pasar');
-    // an OtomaX re-upload of Indosat leaves the market Indosat product alone
-    const otx = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(body(INDOSAT));
-    expect(otx.body.rows.some((r: { sku: string }) => r.sku === 'PSR-DY3')).toBe(false);
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-DY3' } })).isActive).toBe(true);
+    const x10 = await prisma.package.findUniqueOrThrow({ where: { code: 'X10' } });
+    await request(app).put(`/api/admin/packages/${x10.id}`).set(auth(admin)).send({ isActive: false });
+    const res = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(raw(XL.map((r) => ({ ...r, name: r.name + ' baru' }))));
+    expect(res.status).toBe(200);
+    expect(res.body.rows.find((r: { sku: string }) => r.sku === 'X10')).toMatchObject({ status: 'DETAILS_CHANGED', isActive: false });
+    expect(await prisma.package.findUniqueOrThrow({ where: { code: 'X10' } })).toMatchObject({ isActive: false, name: 'Xl 10.000 baru' });
+    const xl = await prisma.segment.findUniqueOrThrow({ where: { slug: 'paket-xl' }, include: { publishedVersion: true } });
+    const rows = (xl.publishedVersion!.tree as { nodes: { cat: { rows: { label: string }[] } } }).nodes.cat.rows;
+    expect(rows.map((r) => r.label)).toEqual(['XL Data All jaringan 24 Jam 30 Hari']);
+    // the export still lists it, so uploading the export back does not archive it
+    const exp = await request(app).get('/api/admin/product-updater/export').set(auth(admin));
+    expect(exp.body.rows.map((r: { code: string }) => r.code)).toEqual(expect.arrayContaining(['X10', 'XDH3']));
   });
 
-  it('keeps an OtomaX code assigned later, and deactivates only market products', async () => {
-    const admin = await adminToken();
-    const x10 = await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-X10' } });
-    await request(app).put(`/api/admin/packages/${x10.id}`).set(auth(admin)).send({ supplierSku: 'XL10OTX' });
-    const res = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(market([XL[0]]));
-    expect(res.body.summary.DEACTIVATED).toBe(1);
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-X10' } })).supplierSku).toBe('XL10OTX');
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-XDH3' } })).isActive).toBe(false);
-  });
-
-  it('an OtomaX import keeps the names of market categories it does not carry', async () => {
+  it('an upload keeps the names of categories it does not carry', async () => {
     const admin = await adminToken();
     await request(app)
       .post('/api/admin/product-updater/apply')
       .set(auth(admin))
-      .send(market([{ provider: 'AXIS', sku: 'AXHJ1', name: 'Haji 1GB', category: 'Axis Data Haji & Umrah', cost: 50000 }]));
-    const res = await request(app)
-      .post('/api/admin/product-updater/apply')
-      .set(auth(admin))
-      .send(body([{ provider: 'AXIS', sku: 'AX5', name: 'AXIS REGULER 5K', category: 'Pulsa', cost: 5850 }]));
-    expect(res.status).toBe(200);
-    const seg = await prisma.segment.findUniqueOrThrow({ where: { slug: 'paket-axis' }, include: { publishedVersion: true } });
-    const rows = (seg.publishedVersion!.tree as { nodes: { cat: { rows: { label: string }[] } } }).nodes.cat.rows;
-    expect(rows.map((r) => r.label)).toEqual(['Axis Data Haji & Umrah', 'Pulsa']);
+      .send(raw([
+        { provider: 'AXIS', sku: 'AXHJ1', name: 'Haji 1GB', category: 'Axis Data Haji & Umrah', cost: 50000, agentPrice: 51000 },
+        { provider: 'AXIS', sku: 'AX5', name: 'AXIS REGULER 5K', category: 'Pulsa', cost: 5850, agentPrice: 6400 },
+      ]));
+    const exp = await request(app).get('/api/admin/product-updater/export').set(auth(admin));
+    // labels with punctuation survive the round trip
+    expect(exp.body.rows.find((r: { code: string }) => r.code === 'AXHJ1')).toMatchObject({ category: 'Axis Data Haji & Umrah' });
+  });
+});
+
+describe('OtomaX TSV: Harga Modal only (meeting 5 Dec 2026)', () => {
+  const tsv = (rows: [string, number][]) => ({ fileName: 'Produk-20261205.tsv', rows: rows.map(([code, hargaBeli]) => ({ code, name: code, group: 'X', hargaBeli })) });
+
+  it('refuses the whole TSV when it has a Kode the app does not know', async () => {
+    const admin = await adminToken();
+    const preview = await request(app).post('/api/admin/product-updater/otomax-modal/preview').set(auth(admin)).send(tsv([['DY3', 7700], ['NOPE1', 1000]]));
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ rejected: true, unknown: [expect.objectContaining({ code: 'NOPE1' })] });
+    const apply = await request(app).post('/api/admin/product-updater/otomax-modal/apply').set(auth(admin)).send(tsv([['DY3', 7700], ['NOPE1', 1000]]));
+    expect(apply.status).toBe(400);
+    expect(apply.body.code).toBe('OTOMAX_UNKNOWN_CODES');
+    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } })).hargaBeli).toBe(8000);
   });
 
-  it('imports an OtomaX product export and can retire the market products it replaces', async () => {
-    const admin = await adminToken();
-    const exported = readOtomaxExport([
-      ['Aktif', 'Kode', 'Nama', 'Provider', 'Nominal', 'Hrg Beli', 'Hrg Jual', 'Kosong', 'Gangguan'],
-      ['1', 'XR5', 'XL REGULER 5K', 'X', '5', '5850.0000', '6000.0000', '0', '0'],
-      ['1', 'XR10', 'XL REGULER 10K', 'X', '10', '10800.0000', '11000.0000', '0', '0'],
-      ['1', 'GRB10', 'SALDO GRAB / OVO 10K', 'GRAB', '10', '10000.0000', '10900.0000', '0', '0'],
-    ]);
-    const { rows } = planOtomaxImport(exported, { GRAB: false });
-    expect(rows.map((r) => r.sku)).toEqual(['XR5', 'XR10']);
+  it('sets only Harga Modal by Kode, warns on app codes the TSV lacks, and counts biller codes as known', async () => {
+    const admin = await adminToken('ADMIN');
+    await prisma.biller.upsert({ where: { key: 'TEST_PLN' }, update: { checkCode: 'CEKPLNT', payCode: 'BYRPLNT' }, create: { key: 'TEST_PLN', name: 'PLN Test', checkCode: 'CEKPLNT', payCode: 'BYRPLNT' } });
+    const before = await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } });
+    const body = tsv([['DY3', 7700], ['FIGH10', 10000], ['DY52', 0], ['CEKPLNT', 0], ['BYRPLNT', -2100]]);
+    const preview = await request(app).post('/api/admin/product-updater/otomax-modal/preview').set(auth(admin)).send(body);
+    expect(preview.body.rejected).toBe(false);
+    const byCode = Object.fromEntries(preview.body.rows.map((r: { code: string }) => [r.code, r]));
+    expect(byCode.DY3).toMatchObject({ status: 'CHANGED', oldCost: 8000, cost: 7700 });
+    expect(byCode.FIGH10.status).toBe('UNCHANGED');
+    expect(byCode.DY52.status).toBe('SKIPPED');
+    expect(byCode.BYRPLNT.status).toBe('BILLER');
+    expect(preview.body.missing.map((m: { code: string }) => m.code)).toEqual(expect.arrayContaining(['TDH1', '12K']));
 
-    const keep = await request(app).post('/api/admin/product-updater/preview').set(auth(admin)).send({ ...body(rows), fileName: 'Produk.tsv' });
-    expect(keep.body.summary).toMatchObject({ NEW: 2, DEACTIVATED: 0 });
-    expect(keep.body.tiles[0]).toMatchObject({ slug: 'paket-xl', products: 3, marketProducts: 1 });
+    const apply = await request(app).post('/api/admin/product-updater/otomax-modal/apply').set(auth(admin)).send(body);
+    expect(apply.status).toBe(200);
+    expect(apply.body.summary).toMatchObject({ changed: 1, unchanged: 1, skipped: 1, billers: 2 });
+    const after = await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } });
+    expect(after).toMatchObject({ hargaBeli: 7700, hargaAgen: before.hargaAgen, name: before.name, commission: before.commission, isActive: before.isActive });
+    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'DY52' } })).hargaBeli).toBe(11000);
+    const history = await request(app).get('/api/admin/product-updater').set(auth(admin));
+    expect(history.body.history[0].summary).toMatchObject({ source: 'OTOMAX_TSV', counts: { PRICE_CHANGED: 1 } });
 
-    const res = await request(app)
-      .post('/api/admin/product-updater/apply')
-      .set(auth(admin))
-      .send({ ...body(rows), fileName: 'Produk.tsv', retireMarketFor: ['XL'] });
-    expect(res.body.summary).toMatchObject({ NEW: 2, DEACTIVATED: 1 });
-    // cost = Hrg Beli (the app's reseller account pays Hrg Beli in OtomaX)
-    expect(await prisma.package.findUniqueOrThrow({ where: { code: 'XR5' } })).toMatchObject({ supplierSku: 'XR5', hargaBeli: 5850, hargaAgen: 6400, category: 'XL_PULSA' });
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-X10' } })).isActive).toBe(false);
-    // market products of other operators stay
-    expect((await prisma.package.findUniqueOrThrow({ where: { code: 'PSR-DY3' } })).isActive).toBe(true);
+    const staff = await adminToken('STAFF');
+    expect((await request(app).post('/api/admin/product-updater/otomax-modal/apply').set(auth(staff)).send(body)).status).toBe(403);
   });
 });
 
@@ -292,7 +299,7 @@ describe('non-operator OtomaX groups', () => {
     // re-import without Starlight: only that ML package goes, other tiles untouched
     const fewer = planOtomaxImport(exported().filter((r) => r.code !== 'VMLS1')).rows;
     const again = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send({ ...body(fewer), fileName: 'Produk.tsv' });
-    expect(again.body.summary).toMatchObject({ DEACTIVATED: 1, UNCHANGED: 4 });
+    expect(again.body.summary).toMatchObject({ ARCHIVED: 1, UNCHANGED: 4 });
     expect((await prisma.package.findUniqueOrThrow({ where: { code: 'VMLS1' } })).isActive).toBe(false);
     // seed demo packages (no OtomaX code) are never touched
     expect((await prisma.package.findUniqueOrThrow({ where: { code: 'ML_86' } })).isActive).toBe(true);
@@ -320,7 +327,7 @@ describe('non-operator OtomaX groups', () => {
   });
 });
 
-describe('large market catalogs', () => {
+describe('large catalogs', () => {
   it('pages more than 50 categories, clips long labels, previews the tile', async () => {
     const admin = await adminToken();
     const rows = Array.from({ length: 60 }, (_, i) => ({
@@ -330,9 +337,9 @@ describe('large market catalogs', () => {
       category: `Voucher Data Smartfren Sangat Panjang Sekali Nama Kategorinya Untuk Wilayah Nomor ${i} Khusus`,
       cost: 10000 + i,
     }));
-    const preview = await request(app).post('/api/admin/product-updater/preview').set(auth(admin)).send({ ...body(rows), codeType: 'MARKET' });
+    const preview = await request(app).post('/api/admin/product-updater/preview').set(auth(admin)).send(body(rows));
     expect(preview.body.tiles).toEqual([expect.objectContaining({ slug: 'paket-smartfren', categories: 60, products: 60, errors: [] })]);
-    const res = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send({ ...body(rows), codeType: 'MARKET' });
+    const res = await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(body(rows));
     expect(res.status).toBe(200);
     const seg = await prisma.segment.findUniqueOrThrow({ where: { slug: 'paket-smartfren' }, include: { publishedVersion: true } });
     const nodes = (seg.publishedVersion!.tree as { nodes: Record<string, { rows?: { label: string; childId: string }[] }> }).nodes;
@@ -376,7 +383,7 @@ describe('the file as the price list (meeting 26 Nov 2026)', () => {
       .post('/api/admin/product-updater/preview')
       .set(auth(admin))
       .send(raw([
-        // only modal changes: price, commission and kind stay
+        // a HARGA MODAL on a product the app has is ignored: nothing changes
         { provider: 'TELKOMSEL', sku: 'TS5', name: 'Telkomsel 5K', category: 'PULSA', cost: 5300 },
         // only the commission changes; modal blank keeps it
         { provider: 'TELKOMSEL', sku: 'TSMS1', name: 'SMS 100x', category: 'SMS', cost: null, commission: 40 },
@@ -385,7 +392,7 @@ describe('the file as the price list (meeting 26 Nov 2026)', () => {
         { provider: 'TELKOMSEL', sku: 'TNEW', name: 'Baru tanpa harga', category: 'PULSA', cost: 9000 },
       ]));
     const byCode = Object.fromEntries(res.body.rows.map((r: { sku: string }) => [r.sku, r]));
-    expect(byCode.TS5).toMatchObject({ status: 'PRICE_CHANGED', cost: 5300, agentPrice: 5600, commission: 50, kind: 'PULSA' });
+    expect(byCode.TS5).toMatchObject({ status: 'UNCHANGED', oldCost: 5200, cost: 5200, agentPrice: 5600, commission: 50, kind: 'PULSA' });
     expect(byCode.TSMS1).toMatchObject({ status: 'PRICE_CHANGED', cost: 2000, agentPrice: 2500, oldCommission: 25, commission: 40, kind: 'SMS' });
     expect(byCode.TTLP1).toMatchObject({ status: 'UNCHANGED', kind: 'TELEPON' });
     expect(byCode.TNEW).toMatchObject({ status: 'ERROR', error: 'Harga agen kosong (produk baru)' });
@@ -412,24 +419,22 @@ describe('the file as the price list (meeting 26 Nov 2026)', () => {
     expect(byCode.TS5).toMatchObject({ oldKind: 'PULSA', kind: null });
   });
 
-  it('exports the active products in the upload format, and the export uploads back unchanged', async () => {
+  it('exports the products in the Detail Produk format without Harga Modal, and the export uploads back unchanged', async () => {
     const admin = await adminToken();
-    const exp = await request(app).get('/api/admin/product-updater/export?codeType=OTOMAX').set(auth(admin));
+    const exp = await request(app).get('/api/admin/product-updater/export').set(auth(admin));
     expect(exp.status).toBe(200);
     const ts5 = exp.body.rows.find((r: { code: string }) => r.code === 'TS5');
     // KATEGORI is the chip label the app shows, so uploading it back keeps the label
-    expect(ts5).toMatchObject({ operator: 'TELKOMSEL', category: 'Pulsa', hargaModal: 5200, hargaAgen: 5700, commission: 60, kind: 'PULSA' });
+    expect(ts5).toMatchObject({ operator: 'TELKOMSEL', category: 'Pulsa', hargaAgen: 5700, commission: 60, kind: 'PULSA' });
+    expect(ts5).not.toHaveProperty('hargaModal');
     const tsel = exp.body.rows.filter((r: { operator: string }) => r.operator === 'TELKOMSEL');
     const back = await request(app)
       .post('/api/admin/product-updater/preview')
       .set(auth(admin))
-      .send(raw(tsel.map((r: { operator: string; code: string; name: string; category: string; description: string; hargaModal: number; hargaAgen: number; commission: number; kind: string }) => ({
-        provider: r.operator, sku: r.code, name: r.name, category: r.category, description: r.description, cost: r.hargaModal, agentPrice: r.hargaAgen, commission: r.commission, kind: r.kind || undefined,
+      .send(raw(tsel.map((r: { operator: string; code: string; name: string; category: string; description: string; hargaAgen: number; commission: number; kind: string }) => ({
+        provider: r.operator, sku: r.code, name: r.name, category: r.category, description: r.description, agentPrice: r.hargaAgen, commission: r.commission, kind: r.kind || undefined,
       }))));
     expect(back.body.summary.UNCHANGED).toBe(tsel.length);
-    // labels with punctuation survive the round trip (market AXIS category from an earlier test)
-    const market = await request(app).get('/api/admin/product-updater/export?codeType=MARKET').set(auth(admin));
-    expect(market.body.rows.find((r: { code: string }) => r.code === 'AXHJ1')).toMatchObject({ code: 'AXHJ1', category: 'Axis Data Haji & Umrah' });
     const staff = await adminToken('STAFF');
     expect((await request(app).get('/api/admin/product-updater/export').set(auth(staff))).status).toBe(403);
   });

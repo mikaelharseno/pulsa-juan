@@ -8,24 +8,23 @@ import { badRequest } from '../lib/errors';
 import { audit } from './audit.service';
 import { createSegment, publishSegment, saveDraft } from './segment.service';
 
-// Product Updater: the price list (one sheet per tile: KODE PRODUK, NAMA,
-// KATEGORI, KET, HARGA MODAL, HARGA AGEN, KOMISI, JENIS) becomes Packages.
-// Since the 26 Nov 2026 meeting the file is the single source of the default
-// prices: HARGA AGEN and KOMISI are applied as written (no margin rule, no
-// "locked" prices); a blank cell keeps the product's current value. Per-agent
-// special prices (AgentPackageOverride) are never touched. Plus one app tile per PRODUCT_TILES entry ("Paket <Operator>",
-// DANA, Token PLN, Mobile Legends, ...) whose tree is regenerated from the
-// active categories. A tile owns the packages of its operator, or (non-operator
-// tiles) the provider-less packages whose category starts with "<TILE>_".
-// Packages it manages carry supplierName = 'OtomaX'; only those are deactivated,
-// plus the market (PSR-) products of operators listed in retireMarketFor. The
-// dashboard also turns OtomaX's own product export into these rows
-// (pulsa-juan-common otomaxExport).
+// Product Updater, two uploads (meeting 5 Dec 2026):
+// 1. The "Detail Produk" CSV (one sheet per tile, or an OPERATOR column: KODE PRODUK, NAMA,
+//    KATEGORI, KET, HARGA AGEN, KOMISI, JENIS) is the only way to add products and edits their
+//    names, categories, descriptions, default Harga Agen and Komisi. A blank cell keeps the
+//    product's current value. It never changes Harga Modal: a new product gets the Harga Modal the
+//    admin types in the preview, and a product of a covered tile that the file leaves out is
+//    archived ("Dihapus dari app"). Aktif / Tidak Aktif is set on the Paket page, not here.
+// 2. The OtomaX "Produk" TSV export sets only Harga Modal (hargaBeli = Hrg Beli) by Kode. A TSV
+//    with a Kode the app does not know is refused whole.
+// Per-agent special prices (AgentPackageOverride) are never touched. Each PRODUCT_TILES entry
+// ("Paket <Operator>", DANA, Token PLN, ...) is an app tile whose tree is regenerated from its
+// active categories. A tile owns the packages of its operator, or (non-operator tiles) the
+// provider-less packages whose category starts with "<TILE>_".
 
 export const MANAGED_SUPPLIER = 'OtomaX';
-/** Products imported from market reference price lists (other sellers' codes → manual fulfilment) */
-export const MARKET_SUPPLIER = 'Pasar';
-export const MARKET_CODE_PREFIX = 'PSR-';
+/** Supplier name of the market (PSR-) products from before 5 Dec 2026; the upload no longer makes them, the cleanup removes them. */
+const MARKET_SUPPLIER = 'Pasar';
 const MANAGED_SUPPLIERS = [MANAGED_SUPPLIER, MARKET_SUPPLIER];
 
 const ruleSchema = z.object({
@@ -46,7 +45,7 @@ const rowSchema = z.object({
   // raw KATEGORI text; the stored category key is shortened to 60 by categoryKey()
   category: z.string().trim().min(1).max(200),
   description: z.string().trim().max(1000).optional().nullable(),
-  /** HARGA MODAL; blank (null / 0) keeps an existing product's cost */
+  /** Harga Modal of a new product, typed in the preview; ignored for a product the app already has */
   cost: z.number().int().min(0).nullable().optional(),
   /** HARGA AGEN; blank keeps the current price, a new product needs one */
   agentPrice: z.number().int().min(0).optional().nullable(),
@@ -57,15 +56,7 @@ const rowSchema = z.object({
 });
 
 export const updaterSchema = z.object({
-  fileName: z.string().trim().max(200).default('upload.xlsx'),
-  /**
-   * OTOMAX: KODE PRODUK is our OtomaX code → fulfilled automatically.
-   * MARKET: codes come from another seller's price list → stored as PSR-<code>, no
-   * OtomaX code (manual) unless an admin later sets one on the Paket page.
-   */
-  codeType: z.enum(['OTOMAX', 'MARKET']).default('OTOMAX'),
-  /** OTOMAX imports only: operators whose market (PSR-) products are hidden now that OtomaX sells them */
-  retireMarketFor: z.array(z.enum(PROVIDERS)).max(PROVIDERS.length).default([]),
+  fileName: z.string().trim().max(200).default('detail-produk.csv'),
   /** no longer used: prices come from the file (kept so older dashboards still validate) */
   rule: ruleSchema.optional(),
   rows: z
@@ -78,7 +69,8 @@ export const updaterSchema = z.object({
 export type UpdaterInput = z.infer<typeof updaterSchema>;
 export type PriceRule = z.infer<typeof ruleSchema>;
 
-export type RowStatus = 'NEW' | 'PRICE_CHANGED' | 'DETAILS_CHANGED' | 'UNCHANGED' | 'REACTIVATED' | 'DEACTIVATED' | 'ERROR';
+/** Status of a Detail Produk row: REACTIVATED is an archived product the file brings back, ARCHIVED a product the file leaves out. */
+export type RowStatus = 'NEW' | 'PRICE_CHANGED' | 'DETAILS_CHANGED' | 'UNCHANGED' | 'REACTIVATED' | 'ARCHIVED' | 'ERROR';
 
 export interface PreviewRow {
   sku: string;
@@ -96,6 +88,10 @@ export interface PreviewRow {
   oldCommission: number | null;
   kind: PackageKind | null;
   oldKind: PackageKind | null;
+  /** true on a new product whose Harga Modal is not typed yet: apply is refused until it is */
+  needsCost: boolean;
+  /** Aktif state of an existing product (the upload keeps it); true for a new product */
+  isActive: boolean;
   warnings: string[];
   error: string | null;
 }
@@ -151,36 +147,24 @@ export function categoryLabel(kategori: string) {
 
 interface Planned {
   rows: PreviewRow[];
-  upserts: { existing: Package | null; tile: string; data: Prisma.PackageCreateInput }[];
-  deactivate: Package[];
+  /** each package to write, with `active` = whether it is Aktif after the apply (tile trees list only those) */
+  upserts: { existing: Package | null; tile: string; active: boolean; data: Prisma.PackageCreateInput }[];
+  archive: Package[];
   tiles: ProductTile[];
   categoryLabels: Record<string, string>;
 }
 
 async function plan(input: UpdaterInput): Promise<Planned> {
-  const market = input.codeType === 'MARKET';
-  const supplier = market ? MARKET_SUPPLIER : MANAGED_SUPPLIER;
-  const codeOf = (sku: string) => (market ? MARKET_CODE_PREFIX + sku : sku);
   const tiles = Array.from(new Set(input.rows.map(rowTile)));
-  const providers = tiles.flatMap((t) => (t.operator ? [t.operator] : []));
-  const codes = input.rows.map((r) => codeOf(r.sku));
-  // each mode only manages (and deactivates) its own packages
-  const retire = market ? [] : input.retireMarketFor.filter((p) => providers.includes(p));
+  const codes = input.rows.map((r) => r.sku);
   const existingRows = await prisma.package.findMany({
-    where: {
-      OR: [
-        { code: { in: codes } },
-        ...tiles.map((t) => ({ supplierName: supplier, ...tileScope(t) })),
-        ...(retire.length ? [{ supplierName: MARKET_SUPPLIER, provider: { in: retire }, isActive: true }] : []),
-      ],
-    },
+    where: { OR: [{ code: { in: codes } }, ...tiles.map((t) => ({ supplierName: MANAGED_SUPPLIER, archivedAt: null, ...tileScope(t) }))] },
   });
   const byCode = new Map(existingRows.map((p) => [p.code, p]));
 
   const rows: PreviewRow[] = [];
   const upserts: Planned['upserts'] = [];
   const seen = new Set<string>();
-  const seenCodes = new Set<string>();
   const categoryLabels: Record<string, string> = {};
   const sortByTile: Record<string, number> = {};
 
@@ -190,7 +174,7 @@ async function plan(input: UpdaterInput): Promise<Planned> {
     const category = categoryKey(tile.key, r.category);
     const label = categoryLabel(r.category);
     categoryLabels[category] = label;
-    const code = codeOf(r.sku);
+    const code = r.sku;
     const existing = byCode.get(code) ?? null;
     const base: PreviewRow = {
       sku: r.sku,
@@ -200,7 +184,7 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       category,
       categoryLabel: label,
       status: 'ERROR',
-      cost: r.cost ?? null,
+      cost: existing?.hargaBeli ?? (r.cost || null),
       oldCost: existing?.hargaBeli ?? null,
       agentPrice: null,
       oldAgentPrice: existing?.hargaAgen ?? null,
@@ -208,37 +192,35 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       oldCommission: existing?.commission ?? null,
       kind: null,
       oldKind: existing?.kind ?? null,
+      needsCost: false,
+      isActive: existing ? existing.isActive || !!existing.archivedAt : true,
       warnings: [],
       error: null,
     };
-    if (seen.has(r.sku)) {
+    if (seen.has(code)) {
       rows.push({ ...base, error: 'Kode produk dobel di file' });
       continue;
     }
-    seen.add(r.sku);
-    seenCodes.add(code);
-    if (!SKU_RE.test(r.sku) || code.length > 40) {
+    seen.add(code);
+    if (!SKU_RE.test(code) || code.length > 40) {
       rows.push({ ...base, error: 'Kode produk hanya boleh huruf/angka/_-. (maks. 40 karakter)' });
       continue;
     }
-    if (existing && existing.supplierName !== supplier) {
+    if (existing && existing.supplierName !== MANAGED_SUPPLIER) {
       rows.push({ ...base, error: `Kode sudah dipakai paket lain (${existing.name})` });
       continue;
     }
-    // blank cells keep what the product has; a new product needs modal and harga agen
-    const cost = r.cost || existing?.hargaBeli || 0;
-    if (cost <= 0) {
-      rows.push({ ...base, error: existing ? 'Harga modal tidak valid' : 'Harga modal kosong (produk baru)' });
-      continue;
-    }
+    // Harga Modal of an existing product only changes through the OtomaX TSV
+    const cost = existing ? existing.hargaBeli : r.cost || 0;
     const agentPrice = r.agentPrice || existing?.hargaAgen || 0;
     if (agentPrice <= 0) {
-      rows.push({ ...base, cost, error: 'Harga agen kosong (produk baru)' });
+      rows.push({ ...base, error: 'Harga agen kosong (produk baru)' });
       continue;
     }
     const commission = r.commission ?? existing?.commission ?? DEFAULT_COMMISSION;
     const kind: PackageKind | null = r.kind === 'NONE' ? null : r.kind ?? existing?.kind ?? null;
     sortByTile[tile.key] = (sortByTile[tile.key] ?? 0) + 1;
+    const restored = !!existing?.archivedAt;
     const data: Prisma.PackageCreateInput = {
       code,
       name: r.name,
@@ -246,19 +228,18 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       category,
       provider,
       hargaAgen: agentPrice,
-      hargaBeli: cost,
       commission,
       kind,
-      supplierName: supplier,
-      // market products keep an OtomaX code an admin assigned later (that switches them to automatic)
-      supplierSku: market ? existing?.supplierSku ?? null : r.sku,
-      isActive: true,
+      supplierName: MANAGED_SUPPLIER,
+      supplierSku: code,
       sortOrder: sortByTile[tile.key],
+      // a new product starts Aktif; an archived one comes back Aktif; otherwise Aktif stays as set on the Paket page
+      ...(existing ? (restored ? { archivedAt: null, isActive: true } : {}) : { hargaBeli: cost, isActive: true }),
     };
 
     let status: RowStatus = 'NEW';
     if (existing) {
-      const priceChanged = existing.hargaBeli !== cost || existing.hargaAgen !== agentPrice || existing.commission !== commission;
+      const priceChanged = existing.hargaAgen !== agentPrice || existing.commission !== commission;
       const detailsChanged =
         existing.name !== data.name ||
         (existing.description ?? null) !== data.description ||
@@ -266,13 +247,15 @@ async function plan(input: UpdaterInput): Promise<Planned> {
         existing.provider !== provider ||
         (existing.kind ?? null) !== kind;
       // the new position (sortOrder) is saved too, but renumbering alone is not reported as a change
-      status = !existing.isActive ? 'REACTIVATED' : priceChanged ? 'PRICE_CHANGED' : detailsChanged ? 'DETAILS_CHANGED' : 'UNCHANGED';
+      status = restored ? 'REACTIVATED' : priceChanged ? 'PRICE_CHANGED' : detailsChanged ? 'DETAILS_CHANGED' : 'UNCHANGED';
     }
+    const needsCost = !existing && cost <= 0;
     const warnings: string[] = [];
-    if (agentPrice <= cost) warnings.push(`Harga agen ${formatRp(agentPrice)} tidak di atas modal ${formatRp(cost)}`);
+    if (needsCost) warnings.push('Produk baru: isi Harga Modal');
+    else if (agentPrice <= cost) warnings.push(`Harga agen ${formatRp(agentPrice)} tidak di atas modal ${formatRp(cost)}`);
     else if (agentPrice - cost < commission) warnings.push(`Margin ${formatRp(agentPrice - cost)} lebih kecil dari komisi ${formatRp(commission)}`);
-    rows.push({ ...base, status, cost, agentPrice, commission, kind, warnings });
-    upserts.push({ existing, tile: tile.key, data });
+    rows.push({ ...base, status, cost: cost || null, agentPrice, commission, kind, needsCost, warnings });
+    upserts.push({ existing, tile: tile.key, active: base.isActive, data });
   }
 
   // one JENIS per category: the chip in the app carries one kind
@@ -288,13 +271,8 @@ async function plan(input: UpdaterInput): Promise<Planned> {
     if (kinds && kinds.size > 1) r.warnings.push(`Jenis berbeda dalam satu kategori (${[...kinds].join(', ')}): kategori memakai jenis yang paling banyak`);
   }
 
-  const deactivate = existingRows.filter(
-    (p) =>
-      p.isActive &&
-      ((p.supplierName === supplier && tiles.some((t) => inTile(p, t)) && !seenCodes.has(p.code)) ||
-        (p.supplierName === MARKET_SUPPLIER && !!p.provider && retire.includes(p.provider))),
-  );
-  for (const p of deactivate) {
+  const archive = existingRows.filter((p) => p.supplierName === MANAGED_SUPPLIER && !p.archivedAt && tiles.some((t) => inTile(p, t)) && !seen.has(p.code));
+  for (const p of archive) {
     rows.push({
       sku: p.code,
       tile: (tiles.find((t) => inTile(p, t)) ?? PRODUCT_TILES[p.provider!]).key,
@@ -302,7 +280,7 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       name: p.name,
       category: p.category,
       categoryLabel: p.category,
-      status: 'DEACTIVATED',
+      status: 'ARCHIVED',
       cost: null,
       oldCost: p.hargaBeli,
       agentPrice: null,
@@ -311,16 +289,18 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       oldCommission: p.commission,
       kind: null,
       oldKind: p.kind,
-      warnings: [p.supplierName === supplier ? 'Tidak ada di file: disembunyikan dari aplikasi' : 'Produk pasar (manual) diganti produk OtomaX'],
+      needsCost: false,
+      isActive: p.isActive,
+      warnings: ['Tidak ada di file: dihapus dari app (riwayat transaksi tetap)'],
       error: null,
     });
   }
-  return { rows, upserts, deactivate, tiles, categoryLabels };
+  return { rows, upserts, archive, tiles, categoryLabels };
 }
 
 /** How many default prices / commissions the upload changes (history + audit). */
 function priceChanges(rows: PreviewRow[]) {
-  const live = rows.filter((r) => r.status !== 'ERROR' && r.status !== 'DEACTIVATED');
+  const live = rows.filter((r) => r.status !== 'ERROR' && r.status !== 'ARCHIVED');
   return {
     agentPrice: live.filter((r) => r.oldAgentPrice !== null && r.agentPrice !== r.oldAgentPrice).length,
     commission: live.filter((r) => r.oldCommission !== null && r.commission !== r.oldCommission).length,
@@ -328,7 +308,7 @@ function priceChanges(rows: PreviewRow[]) {
 }
 
 function summarize(rows: PreviewRow[]) {
-  const counts: Record<RowStatus, number> = { NEW: 0, PRICE_CHANGED: 0, DETAILS_CHANGED: 0, UNCHANGED: 0, REACTIVATED: 0, DEACTIVATED: 0, ERROR: 0 };
+  const counts: Record<RowStatus, number> = { NEW: 0, PRICE_CHANGED: 0, DETAILS_CHANGED: 0, UNCHANGED: 0, REACTIVATED: 0, ARCHIVED: 0, ERROR: 0 };
   for (const r of rows) counts[r.status]++;
   return counts;
 }
@@ -478,13 +458,17 @@ async function projectTiles(p: Planned) {
   const tiles = [];
   for (const t of p.tiles) {
     const current = await prisma.package.findMany({
-      where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true },
+      where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true, archivedAt: null },
       select: { code: true, category: true, hargaAgen: true, sortOrder: true, supplierName: true, kind: true },
     });
     const byCode = new Map(current.map((c) => [c.code, c]));
-    for (const d of p.deactivate) byCode.delete(d.code);
+    for (const d of p.archive) byCode.delete(d.code);
     for (const u of p.upserts) {
       if (u.tile !== t.key) continue;
+      if (!u.active) {
+        byCode.delete(u.data.code);
+        continue;
+      }
       byCode.set(u.data.code, { code: u.data.code, category: u.data.category, hargaAgen: u.data.hargaAgen, sortOrder: u.data.sortOrder ?? 0, supplierName: u.data.supplierName ?? null, kind: (u.data.kind as PackageKind | null | undefined) ?? null });
     }
     const pkgs = [...byCode.values()].sort((a, b) => a.sortOrder - b.sortOrder);
@@ -516,7 +500,7 @@ function canonical(value: unknown): string {
 /** Ensures the tile's segment exists and publishes a new tree version when it changed. */
 async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: Record<string, string>) {
   const active = await prisma.package.findMany({
-    where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true },
+    where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true, archivedAt: null },
     orderBy: { sortOrder: 'asc' },
     select: { category: true, hargaAgen: true, kind: true },
   });
@@ -544,6 +528,10 @@ async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: 
 
 export async function applyUpdate(adminId: string, input: UpdaterInput) {
   const p = await plan(input);
+  const missingCost = p.rows.filter((r) => r.needsCost);
+  if (missingCost.length) {
+    throw badRequest(`Isi Harga Modal untuk ${missingCost.length} produk baru (${missingCost.slice(0, 5).map((r) => r.sku).join(', ')})`, 'NEW_PRODUCT_COST_MISSING', { codes: missingCost.map((r) => r.sku) });
+  }
   const summary = summarize(p.rows);
   const tiles = await projectTiles(p);
   const broken = tiles.filter((t) => t.errors.length);
@@ -555,8 +543,8 @@ export async function applyUpdate(adminId: string, input: UpdaterInput) {
       if (u.existing) await tx.package.update({ where: { id: u.existing.id }, data: u.data });
       else await tx.package.create({ data: u.data });
     }
-    if (p.deactivate.length) {
-      await tx.package.updateMany({ where: { id: { in: p.deactivate.map((d) => d.id) } }, data: { isActive: false } });
+    if (p.archive.length) {
+      await tx.package.updateMany({ where: { id: { in: p.archive.map((d) => d.id) } }, data: { archivedAt: new Date(), isActive: false } });
     }
   }, { timeout: 60_000 });
 
@@ -564,7 +552,7 @@ export async function applyUpdate(adminId: string, input: UpdaterInput) {
   for (const t of p.tiles) segments.push(await syncTileSegment(adminId, t, p.categoryLabels));
 
   const record = await prisma.productUpdate.create({
-    data: { adminId, fileName: input.fileName, summary: { counts: summary, priceChanges: priceChanges(p.rows), codeType: input.codeType, tiles: p.tiles.map((t) => t.key), retireMarketFor: input.retireMarketFor, segments } as Prisma.InputJsonValue },
+    data: { adminId, fileName: input.fileName, summary: { source: 'DETAIL_PRODUK', counts: summary, priceChanges: priceChanges(p.rows), tiles: p.tiles.map((t) => t.key), segments } as Prisma.InputJsonValue },
   });
   await audit(adminId, 'PRODUCT_UPDATE', 'ProductUpdate', record.id, { fileName: input.fileName, counts: summary, priceChanges: priceChanges(p.rows) });
   return { id: record.id, rows: p.rows, summary, segments };
@@ -589,17 +577,14 @@ function tileOfPackage(p: { provider: Provider | null; category: string }): Prod
   return keys.length ? PRODUCT_TILES[keys.sort((a, b) => b.length - a.length)[0]] : null;
 }
 
-export const exportQuerySchema = z.object({ codeType: z.enum(['OTOMAX', 'MARKET']).default('OTOMAX') });
-
 /**
- * "Unduh data sekarang": every active package this mode manages, in the upload
- * format (OPERATOR = tile key, KATEGORI turns back into the same category key),
- * so the file can be edited and uploaded again.
+ * "Unduh CSV detail produk (tidak termasuk harga modal)": every OtomaX package that is not
+ * archived, Aktif or not, in the Detail Produk upload format (OPERATOR = tile key, KATEGORI turns
+ * back into the same category key), so the file can be edited and uploaded again.
  */
-export async function exportPriceList(codeType: 'OTOMAX' | 'MARKET') {
-  const market = codeType === 'MARKET';
+export async function exportDetailProduk() {
   const pkgs = await prisma.package.findMany({
-    where: { supplierName: market ? MARKET_SUPPLIER : MANAGED_SUPPLIER, isActive: true },
+    where: { supplierName: MANAGED_SUPPLIER, archivedAt: null },
     // the app's order: an upload numbers each tile's rows 1, 2, 3… in file order
     orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
   });
@@ -622,15 +607,138 @@ export async function exportPriceList(codeType: 'OTOMAX' | 'MARKET') {
   for (const { tile, pkgs: tilePkgs } of byTile.values()) for (const p of tilePkgs) {
     rows.push({
       operator: tile.key,
-      code: market ? p.code.replace(MARKET_CODE_PREFIX, '') : p.code,
+      code: p.code,
       name: p.name,
       category: kategoriOf(tile, p.category),
       description: p.description ?? '',
-      hargaModal: p.hargaBeli,
       hargaAgen: p.hargaAgen,
       commission: p.commission,
       kind: p.kind ?? '',
     });
   }
-  return { codeType, rows };
+  return { rows };
+}
+
+// ---- OtomaX TSV: Harga Modal only ----
+
+export const otomaxModalSchema = z.object({
+  fileName: z.string().trim().max(200).default('Produk.tsv'),
+  rows: z
+    .array(
+      z.object({
+        code: z.string().trim().min(1).max(40),
+        name: z.string().trim().max(200).default(''),
+        /** OtomaX product group (the TSV's Provider column) */
+        group: z.string().trim().max(40).default(''),
+        /** Hrg Beli; negative on postpaid PPOB codes */
+        hargaBeli: z.number().int(),
+      }),
+    )
+    .min(1)
+    .max(5000),
+});
+export type OtomaxModalInput = z.infer<typeof otomaxModalSchema>;
+
+/** Status of a Harga Modal row: SKIPPED is a Hrg Beli of 0 or less on a product, BILLER a PPOB check / pay code. */
+export type ModalRowStatus = 'CHANGED' | 'UNCHANGED' | 'SKIPPED' | 'BILLER';
+
+export interface ModalPreviewRow {
+  /** OtomaX code (Kode) */
+  code: string;
+  /** app package code; differs from `code` only on a market product an admin gave an OtomaX code */
+  packageCode: string | null;
+  name: string;
+  status: ModalRowStatus;
+  oldCost: number | null;
+  cost: number;
+  hargaAgen: number | null;
+  archived: boolean;
+  warnings: string[];
+}
+
+/** Matches each TSV Kode to the packages whose OtomaX code it is, and to the billers' check / pay codes. */
+async function planOtomaxModal(input: OtomaxModalInput) {
+  const pkgs = await prisma.package.findMany({
+    where: { supplierSku: { not: null } },
+    select: { id: true, code: true, name: true, supplierSku: true, hargaBeli: true, hargaAgen: true, archivedAt: true },
+  });
+  const billers = await prisma.biller.findMany({ select: { name: true, checkCode: true, payCode: true } });
+  const billerByCode = new Map<string, string>();
+  for (const b of billers) for (const c of [b.checkCode, b.payCode]) if (c) billerByCode.set(c.toUpperCase(), b.name);
+  const pkgsByCode = new Map<string, typeof pkgs>();
+  for (const p of pkgs) {
+    const k = p.supplierSku!.toUpperCase();
+    pkgsByCode.set(k, [...(pkgsByCode.get(k) ?? []), p]);
+  }
+
+  const rows: ModalPreviewRow[] = [];
+  const unknown: { code: string; name: string; group: string }[] = [];
+  const duplicates: string[] = [];
+  const seen = new Set<string>();
+  const changes: { id: string; hargaBeli: number }[] = [];
+  for (const r of input.rows) {
+    const key = r.code.toUpperCase();
+    if (seen.has(key)) {
+      duplicates.push(r.code);
+      continue;
+    }
+    seen.add(key);
+    const matched = pkgsByCode.get(key);
+    const biller = billerByCode.get(key);
+    if (!matched?.length && biller) {
+      rows.push({ code: r.code, packageCode: null, name: `${biller} (tagihan)`, status: 'BILLER', oldCost: null, cost: r.hargaBeli, hargaAgen: null, archived: false, warnings: [] });
+      continue;
+    }
+    if (!matched?.length) {
+      unknown.push({ code: r.code, name: r.name, group: r.group });
+      continue;
+    }
+    for (const p of matched) {
+      const warnings: string[] = [];
+      let status: ModalRowStatus;
+      if (r.hargaBeli <= 0) {
+        status = 'SKIPPED';
+        warnings.push('Hrg Beli di TSV 0 atau minus: Harga Modal tidak diubah');
+      } else {
+        status = p.hargaBeli === r.hargaBeli ? 'UNCHANGED' : 'CHANGED';
+        if (status === 'CHANGED') changes.push({ id: p.id, hargaBeli: r.hargaBeli });
+        if (p.hargaAgen <= r.hargaBeli) warnings.push(`Harga agen ${formatRp(p.hargaAgen)} tidak di atas modal baru ${formatRp(r.hargaBeli)}`);
+      }
+      rows.push({ code: r.code, packageCode: p.code, name: p.name, status, oldCost: p.hargaBeli, cost: r.hargaBeli, hargaAgen: p.hargaAgen, archived: !!p.archivedAt, warnings });
+    }
+  }
+  // products the app sells whose OtomaX code the TSV does not carry: warned, Harga Modal kept
+  const missing = pkgs.filter((p) => !p.archivedAt && !seen.has(p.supplierSku!.toUpperCase())).map((p) => ({ code: p.supplierSku!, packageCode: p.code, name: p.name, hargaBeli: p.hargaBeli }));
+  const summary = {
+    changed: rows.filter((r) => r.status === 'CHANGED').length,
+    unchanged: rows.filter((r) => r.status === 'UNCHANGED').length,
+    skipped: rows.filter((r) => r.status === 'SKIPPED').length,
+    billers: rows.filter((r) => r.status === 'BILLER').length,
+    missing: missing.length,
+  };
+  const rejected = unknown.length > 0 || duplicates.length > 0;
+  return { rejected, unknown, duplicates, rows, missing, summary, changes };
+}
+
+export async function previewOtomaxModal(input: OtomaxModalInput) {
+  const { changes: _changes, ...preview } = await planOtomaxModal(input);
+  return preview;
+}
+
+/** Writes Hrg Beli as Harga Modal; refuses the whole TSV when it has a Kode the app does not know or a Kode twice. */
+export async function applyOtomaxModal(adminId: string, input: OtomaxModalInput) {
+  const p = await planOtomaxModal(input);
+  if (p.unknown.length) {
+    throw badRequest(`TSV ditolak: ${p.unknown.length} kode belum ada di app (${p.unknown.slice(0, 5).map((u) => u.code).join(', ')}). Tambahkan dulu lewat CSV Detail Produk.`, 'OTOMAX_UNKNOWN_CODES', { unknown: p.unknown });
+  }
+  if (p.duplicates.length) throw badRequest(`TSV ditolak: kode dobel (${p.duplicates.slice(0, 5).join(', ')})`, 'OTOMAX_DUPLICATE_CODES', { duplicates: p.duplicates });
+  await prisma.$transaction(async (tx) => {
+    for (const c of p.changes) await tx.package.update({ where: { id: c.id }, data: { hargaBeli: c.hargaBeli } });
+  }, { timeout: 60_000 });
+  const counts = { NEW: 0, PRICE_CHANGED: p.summary.changed, DETAILS_CHANGED: 0, UNCHANGED: p.summary.unchanged, REACTIVATED: 0, ARCHIVED: 0, ERROR: 0 };
+  const record = await prisma.productUpdate.create({
+    data: { adminId, fileName: input.fileName, summary: { source: 'OTOMAX_TSV', counts, modal: p.summary } as Prisma.InputJsonValue },
+  });
+  await audit(adminId, 'PRODUCT_MODAL_UPDATE', 'ProductUpdate', record.id, { fileName: input.fileName, ...p.summary });
+  return { id: record.id, rows: p.rows, missing: p.missing, summary: p.summary };
 }

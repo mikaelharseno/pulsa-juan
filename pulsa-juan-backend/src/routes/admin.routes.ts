@@ -78,6 +78,8 @@ router.get('/product-updater', requireRole('OWNER', 'ADMIN'), c.getProductUpdate
 router.get('/product-updater/export', requireRole('OWNER', 'ADMIN'), c.getProductUpdaterExport);
 router.post('/product-updater/preview', requireRole('OWNER', 'ADMIN'), c.postProductUpdaterPreview);
 router.post('/product-updater/apply', requireRole('OWNER', 'ADMIN'), c.postProductUpdaterApply);
+router.post('/product-updater/otomax-modal/preview', requireRole('OWNER', 'ADMIN'), c.postOtomaxModalPreview);
+router.post('/product-updater/otomax-modal/apply', requireRole('OWNER', 'ADMIN'), c.postOtomaxModalApply);
 
 router.get('/billers', c.getBillers);
 router.post('/billers', requireRole('OWNER', 'ADMIN'), c.postBiller);
