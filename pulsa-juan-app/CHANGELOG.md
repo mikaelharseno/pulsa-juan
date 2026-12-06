@@ -17,6 +17,7 @@ baru di sini, commit, lalu `npm run release:android`.
 - Pilihan nominal top up: 50.000, 100.000, 200.000, 400.000 dan 1.000.000
 - Tombol Klaim Komisi di Beranda kini langsung mengklaim komisi
 - Kode referral otomatis huruf besar
+- Paket yang sedang tidak aktif tampil abu-abu dengan tulisan "Sedang tidak aktif"
 - Di konfirmasi pembelian: "Harga ke pelanggan (untuk rekap)"
 
 ## 1.4.2 (versionCode 10) — 2026-12-02

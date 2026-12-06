@@ -48,20 +48,20 @@ export async function packagesForTree(tree: SegmentTree): Promise<Record<string,
   }
   if (ids.size === 0 && categories.size === 0) return {};
   const rows = await prisma.package.findMany({
-    where: { OR: [{ id: { in: Array.from(ids) } }, { category: { in: Array.from(categories) } }] },
+    where: { archivedAt: null, OR: [{ id: { in: Array.from(ids) } }, { category: { in: Array.from(categories) } }] },
   });
   return Object.fromEntries(rows.map((p) => [p.id, toPublic(p)]));
 }
 
 export async function listPackages(filter: { category?: string; q?: string } = {}) {
-  const where: Prisma.PackageWhereInput = {};
+  const where: Prisma.PackageWhereInput = { archivedAt: null };
   if (filter.category) where.category = filter.category;
   if (filter.q) where.OR = [{ code: { contains: filter.q, mode: 'insensitive' } }, { name: { contains: filter.q, mode: 'insensitive' } }];
   return prisma.package.findMany({ where, orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { hargaAgen: 'asc' }] });
 }
 
 export async function listCategories() {
-  const rows = await prisma.package.groupBy({ by: ['category'], _count: { _all: true }, orderBy: { category: 'asc' } });
+  const rows = await prisma.package.groupBy({ by: ['category'], where: { archivedAt: null }, _count: { _all: true }, orderBy: { category: 'asc' } });
   return rows.map((r) => ({ category: r.category, count: r._count._all }));
 }
 

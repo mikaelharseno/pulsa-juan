@@ -89,6 +89,7 @@ export const OTOMAX_GROUPS: Record<string, OtomaxGroupMapping> = {
   L: other('LINKAJA', 'LinkAja'),
   SPE: other('SHOPEEPAY', 'ShopeePay'),
   GRAB: other('GRAB', 'Grab / OVO', [[/DRIVER/, 'Grab Driver']]),
+  MXM: other('MAXIM', 'Saldo Driver'),
   E: other('ETOLL', 'E-Toll', [[/TAPCASH|BNI/, 'Tapcash BNI'], [/MANDIRI|E-?MONEY/, 'E-Money Mandiri'], [/BRIZZI|BRI\b/, 'Brizzi BRI']]),
   VML: other('ML', 'Diamond', [[/STARLIGHT/, 'Starlight']]),
   VFF: other('FF', 'Diamond', [[/MEMBER/, 'Membership']]),

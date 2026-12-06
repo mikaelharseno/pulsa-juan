@@ -65,7 +65,7 @@ export const pricingQuerySchema = z.object({
  * commission, so the margin can't be worked out from the response.
  */
 export async function listPricing(query: z.infer<typeof pricingQuerySchema>, role: AdminRole = 'OWNER') {
-  const where: Prisma.PackageWhereInput = {};
+  const where: Prisma.PackageWhereInput = { archivedAt: null };
   if (!query.includeInactive) where.isActive = true;
   if (query.category) where.category = query.category;
   else if (query.prefix) where.category = { startsWith: query.prefix };
@@ -88,7 +88,7 @@ export async function listPricing(query: z.infer<typeof pricingQuerySchema>, rol
       agentOverrides: query.agentId ? { where: { agentId: query.agentId }, select: { hargaAgen: true, commission: true } } : false,
     },
   });
-  const categories = await prisma.package.groupBy({ by: ['category'], where: query.includeInactive ? {} : { isActive: true }, orderBy: { category: 'asc' } });
+  const categories = await prisma.package.groupBy({ by: ['category'], where: query.includeInactive ? { archivedAt: null } : { isActive: true, archivedAt: null }, orderBy: { category: 'asc' } });
   // same rule as commissionFor(): the upline's own override, else the package default
   const uplineOverrides = upline
     ? new Map(

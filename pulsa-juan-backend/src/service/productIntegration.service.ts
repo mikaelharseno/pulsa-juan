@@ -62,6 +62,7 @@ export async function productIntegrationStatus() {
   const otomax = otomaxConfig();
   const [packages, health, billers] = await Promise.all([
     prisma.package.findMany({
+      where: { archivedAt: null },
       orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { code: 'asc' }],
       select: { id: true, code: true, name: true, category: true, provider: true, supplierName: true, supplierSku: true, isActive: true },
     }),

@@ -10,7 +10,7 @@ import {
   PhoneNumberInput,
   PROVIDER_LABELS,
   resolveNext,
-  resolvePackageIds,
+  listedPackageIds,
   validateStepInput,
 } from 'pulsa-juan-common';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -99,7 +99,7 @@ export default function QuickPickScreen() {
 
   const rows = state.choices?.rows ?? [];
   const selected = rows.find((r) => r.id === chip) ?? (kind ? rows.find((r) => r.list.kind === kind) : undefined) ?? rows[0];
-  const ids = selected ? resolvePackageIds(selected.list, data.packages) : [];
+  const ids = selected ? listedPackageIds(selected.list, data.packages) : [];
 
   const pickContact = async () => {
     try {
@@ -209,12 +209,13 @@ export default function QuickPickScreen() {
                   <ListRow
                     label={p.name}
                     detail={p.description}
-                    sublabel={formatRp(p.hargaAgen + data.markupTotal)}
-                    sublabelColor={colors.tealDark}
+                    sublabel={p.isActive ? formatRp(p.hargaAgen + data.markupTotal) : 'Sedang tidak aktif'}
+                    sublabelColor={p.isActive ? colors.tealDark : colors.muted}
+                    disabled={!p.isActive}
                     imageUrl={p.imageUrl}
                     leading={!p.imageUrl ? <View style={{ marginRight: 12 }}><ServiceTile iconUrl={data.segment.iconUrl} slug={data.segment.slug} px={40} /></View> : undefined}
                     last
-                    onPress={() => choose(p.id)}
+                    onPress={p.isActive ? () => choose(p.id) : undefined}
                   />
                 </View>
               );

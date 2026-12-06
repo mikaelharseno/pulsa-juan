@@ -199,6 +199,22 @@ describe('Detail Produk CSV (meeting 5 Dec 2026)', () => {
     // the export still lists it, so uploading the export back does not archive it
     const exp = await request(app).get('/api/admin/product-updater/export').set(auth(admin));
     expect(exp.body.rows.map((r: { code: string }) => r.code)).toEqual(expect.arrayContaining(['X10', 'XDH3']));
+
+    // the Aktif switch alone republishes the tile: the Pulsa category comes back with X10
+    await request(app).put(`/api/admin/packages/${x10.id}`).set(auth(admin)).send({ isActive: true });
+    const back = await prisma.segment.findUniqueOrThrow({ where: { slug: 'paket-xl' }, include: { publishedVersion: true } });
+    expect((back.publishedVersion!.tree as { nodes: { cat: { rows: { label: string }[] } } }).nodes.cat.rows.map((r) => r.label)).toEqual(['Pulsa', 'XL Data All jaringan 24 Jam 30 Hari']);
+    // a Tidak Aktif product still reaches the app (shown greyed, cannot be bought); an archived one does not
+    const xdh3 = await prisma.package.findUniqueOrThrow({ where: { code: 'XDH3' } });
+    await prisma.package.update({ where: { id: xdh3.id }, data: { isActive: false } });
+    await prisma.package.update({ where: { id: x10.id }, data: { archivedAt: new Date(), isActive: false } });
+    const { token } = await registerAgent('Greyed');
+    const tree = await request(app).get('/api/agent/segments/paket-xl/tree').set(auth(token));
+    const codes = Object.values(tree.body.packages as Record<string, PackagePublic>).map((p) => [p.code, p.isActive]);
+    expect(codes).toEqual(expect.arrayContaining([['XDH3', false]]));
+    expect(codes.find(([c]) => c === 'X10')).toBeUndefined();
+    await prisma.package.update({ where: { id: xdh3.id }, data: { isActive: true } });
+    await prisma.package.update({ where: { id: x10.id }, data: { archivedAt: null, isActive: true } });
   });
 
   it('an upload keeps the names of categories it does not carry', async () => {

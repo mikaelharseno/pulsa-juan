@@ -1,4 +1,4 @@
-import { formatRp, PackagesList, resolvePackageIds } from 'pulsa-juan-common';
+import { formatRp, listedPackageIds, PackagesList } from 'pulsa-juan-common';
 import React from 'react';
 import { FlatList, Text, View } from 'react-native';
 
@@ -9,7 +9,7 @@ import { NodeRendererProps } from './types';
 
 export default function PackagesListScreen({ node, packages, markupTotal, segmentIcon, onComplete }: NodeRendererProps) {
   const n = node as PackagesList;
-  const ids = resolvePackageIds(n, packages);
+  const ids = listedPackageIds(n, packages);
   if (ids.length === 0) return <Empty text="Belum ada paket tersedia" />;
   return (
     <View style={{ flex: 1 }}>
@@ -24,12 +24,13 @@ export default function PackagesListScreen({ node, packages, markupTotal, segmen
               <ListRow
                 label={p.name}
                 detail={p.description}
-                sublabel={formatRp(p.hargaAgen + markupTotal)}
-                sublabelColor={colors.tealDark}
+                sublabel={p.isActive ? formatRp(p.hargaAgen + markupTotal) : 'Sedang tidak aktif'}
+                sublabelColor={p.isActive ? colors.tealDark : colors.muted}
+                disabled={!p.isActive}
                 imageUrl={p.imageUrl}
                 leading={!p.imageUrl && segmentIcon ? <View style={{ marginRight: 12 }}><ServiceTile iconUrl={segmentIcon.iconUrl} slug={segmentIcon.slug} px={40} /></View> : undefined}
                 last={index === ids.length - 1}
-                onPress={() => onComplete({ nodeId: n.id, type: 'PackagesList', packageId: p.id })}
+                onPress={p.isActive ? () => onComplete({ nodeId: n.id, type: 'PackagesList', packageId: p.id }) : undefined}
               />
             );
           }}

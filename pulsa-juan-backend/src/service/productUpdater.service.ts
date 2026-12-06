@@ -526,6 +526,24 @@ async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: 
   return { tile, slug, published: true, version: published.publishedVersion?.version ?? null, categories: categories.length };
 }
 
+/**
+ * Republishes the tile tree of an OtomaX package after the Paket page flips its Aktif switch, so a
+ * category whose products are all Tidak Aktif leaves the app and comes back with its first Aktif
+ * product. A package of no tile is left alone.
+ */
+export async function syncTileOfPackage(adminId: string, p: { provider: Provider | null; category: string; supplierName: string | null }) {
+  if (!p.supplierName || !MANAGED_SUPPLIERS.includes(p.supplierName)) return null;
+  const tile = tileOfPackage(p);
+  return tile ? syncTileSegment(adminId, tile, {}) : null;
+}
+
+/** Republishes the tree of each tile in `tileKeys` from its Aktif packages (a tile left with none is turned off). */
+export async function resyncTiles(adminId: string, tileKeys: string[]) {
+  const results = [];
+  for (const key of tileKeys) if (PRODUCT_TILES[key]) results.push(await syncTileSegment(adminId, PRODUCT_TILES[key], {}));
+  return results;
+}
+
 export async function applyUpdate(adminId: string, input: UpdaterInput) {
   const p = await plan(input);
   const missingCost = p.rows.filter((r) => r.needsCost);
@@ -571,7 +589,7 @@ export async function currentRule(): Promise<PriceRule> {
 }
 
 /** The tile a stored package belongs to (operator, else the longest tile key its category starts with). */
-function tileOfPackage(p: { provider: Provider | null; category: string }): ProductTile | null {
+export function tileOfPackage(p: { provider: Provider | null; category: string }): ProductTile | null {
   if (p.provider) return PRODUCT_TILES[p.provider] ?? null;
   const keys = Object.keys(PRODUCT_TILES).filter((k) => !PRODUCT_TILES[k].operator && p.category.startsWith(`${k}_`));
   return keys.length ? PRODUCT_TILES[keys.sort((a, b) => b.length - a.length)[0]] : null;

@@ -65,6 +65,7 @@ export const PRODUCT_TILES: Record<string, ProductTile> = {
   SHOPEEPAY: tile('SHOPEEPAY', 'shopeepay', 'ShopeePay', 'shopeepay', 'E-Wallet', 'PHONE', 'Nomor HP ShopeePay'),
   GRAB: tile('GRAB', 'grab', 'Grab', 'ewallet', 'E-Wallet', 'PHONE', 'Nomor HP Grab'),
   ETOLL: tile('ETOLL', 'e-toll', 'E-Toll', 'emoney', 'E-Wallet', 'CARD', 'Nomor Kartu'),
+  MAXIM: tile('MAXIM', 'maxim', 'Maxim Driver', 'ewallet', 'E-Wallet', 'PHONE', 'Nomor HP driver Maxim'),
   ML: tile('ML', 'mobile-legends', 'Mobile Legends', 'mobile-legends', 'Game', 'GAME_ID_ZONE', 'User ID'),
   FF: tile('FF', 'free-fire', 'Free Fire', 'free-fire', 'Game', 'GAME_ID', 'Player ID'),
   PUBG: tile('PUBG', 'pubg-mobile', 'PUBG Mobile', 'game', 'Game', 'GAME_ID', 'Player ID'),

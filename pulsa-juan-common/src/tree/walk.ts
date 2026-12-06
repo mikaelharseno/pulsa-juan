@@ -53,6 +53,21 @@ export function resolvePackageIds(node: PackagesList, packages: Record<string, P
     .map((p) => p.id);
 }
 
+/**
+ * Ordered ids of every package a PackagesList node lists, Aktif ones first and Tidak Aktif ones
+ * last; the app shows the Tidak Aktif ones greyed. Only resolvePackageIds' ids can be bought.
+ */
+export function listedPackageIds(node: PackagesList, packages: Record<string, PackagePublic>): string[] {
+  const all =
+    node.source.kind === 'IDS'
+      ? node.source.packageIds.filter((id) => packages[id])
+      : Object.values(packages)
+          .filter((p) => p.category === (node.source as { category: string }).category)
+          .sort((a, b) => a.sortOrder - b.sortOrder || a.hargaAgen - b.hargaAgen)
+          .map((p) => p.id);
+  return [...all.filter((id) => packages[id].isActive), ...all.filter((id) => !packages[id].isActive)];
+}
+
 /** Where the flow goes after `step` is committed on `node`; null = finished. */
 export function resolveNext(node: TreeNode, step: FlowStep, ctx: WalkContext): NodeId | null {
   switch (node.type) {
