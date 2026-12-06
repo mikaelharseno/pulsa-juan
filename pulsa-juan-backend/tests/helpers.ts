@@ -39,7 +39,7 @@ export async function otpTicket(phone: string, purpose: 'REGISTER' | 'RESET_PIN'
   const sent = await request(app).post('/api/agent/auth/otp/request').send({ phone, purpose });
   if (sent.status !== 200) throw new Error('otp request failed: ' + JSON.stringify(sent.body));
   const verified = await request(app).post('/api/agent/auth/otp/verify').send({ phone, purpose, code: sent.body.debugCode });
-  if (verified.status !== 200) throw new Error('otp verify failed: ' + JSON.stringify(verified.body));
+  if (verified.status !== 200) throw new Error(`otp verify failed (${verified.status}): ` + JSON.stringify(verified.body) + verified.text);
   return verified.body.otpTicket as string;
 }
 
@@ -58,7 +58,7 @@ export async function registerAgent(name: string, referralCode?: string) {
 export async function giveSaldo(agentId: string, amount: number) {
   const token = await adminToken();
   const res = await request(app).post(`/api/admin/agents/${agentId}/adjust-saldo`).set('Authorization', 'Bearer ' + token).send({ delta: amount, note: 'test' });
-  if (res.status !== 200) throw new Error('adjust failed: ' + JSON.stringify(res.body));
+  if (res.status !== 200) throw new Error(`adjust failed (${res.status}): ` + res.text);
 }
 
 export const auth = (token: string) => ({ Authorization: 'Bearer ' + token });
