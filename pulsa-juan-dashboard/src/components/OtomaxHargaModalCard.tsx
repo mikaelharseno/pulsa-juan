@@ -9,21 +9,21 @@ import { readXlsx } from '../lib/xlsx';
 import { ConfirmDialog } from './common';
 import { FileDropZone } from './DropZone';
 
-/** Status of a Harga Modal row, as POST /admin/product-updater/otomax-modal/preview sends it. */
-type ModalStatus = 'CHANGED' | 'UNCHANGED' | 'SKIPPED' | 'BILLER';
-interface ModalRow { code: string; packageCode: string | null; name: string; status: ModalStatus; oldCost: number | null; cost: number; hargaAgen: number | null; archived: boolean; warnings: string[] }
-interface ModalPreview {
+/** Status of a Harga Modal row, as POST /admin/product-updater/otomax-harga-modal/preview sends it. */
+type HargaModalStatus = 'CHANGED' | 'UNCHANGED' | 'SKIPPED' | 'BILLER';
+interface HargaModalRow { code: string; packageCode: string | null; name: string; status: HargaModalStatus; oldCost: number | null; cost: number; hargaAgen: number | null; archived: boolean; warnings: string[] }
+interface HargaModalPreview {
   rejected: boolean;
   unknown: { code: string; name: string; group: string }[];
   duplicates: string[];
-  rows: ModalRow[];
+  rows: HargaModalRow[];
   missing: { code: string; packageCode: string; name: string; hargaBeli: number }[];
   summary: { changed: number; unchanged: number; skipped: number; billers: number; missing: number };
 }
 interface TsvRow { code: string; name: string; group: string; hargaBeli: number }
 
 const TSV_ACCEPT = { 'text/tab-separated-values': ['.tsv'], 'text/plain': ['.txt'], 'text/csv': ['.csv'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] };
-const STATUS: Record<ModalStatus, { label: string; color: 'default' | 'warning' | 'info' }> = {
+const STATUS: Record<HargaModalStatus, { label: string; color: 'default' | 'warning' | 'info' }> = {
   CHANGED: { label: 'Berubah', color: 'warning' },
   UNCHANGED: { label: 'Tetap', color: 'default' },
   SKIPPED: { label: 'Dilewati', color: 'default' },
@@ -35,20 +35,20 @@ const STATUS: Record<ModalStatus, { label: string; color: 'default' | 'warning' 
  * A TSV with a Kode the app does not know is refused whole; app products the TSV lacks are listed
  * as a warning and keep their Harga Modal.
  */
-export function OtomaxModalCard() {
+export function OtomaxHargaModalCard() {
   const qc = useQueryClient();
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState<TsvRow[] | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'CHANGED' | 'ALL'>('CHANGED');
   const [confirm, setConfirm] = useState(false);
-  const [done, setDone] = useState<ModalPreview['summary'] | null>(null);
+  const [done, setDone] = useState<HargaModalPreview['summary'] | null>(null);
 
   const preview = useMutation({
-    mutationFn: async (body: { fileName: string; rows: TsvRow[] }) => (await api.post<ModalPreview>('/admin/product-updater/otomax-modal/preview', body)).data,
+    mutationFn: async (body: { fileName: string; rows: TsvRow[] }) => (await api.post<HargaModalPreview>('/admin/product-updater/otomax-harga-modal/preview', body)).data,
   });
   const apply = useMutation({
-    mutationFn: async () => (await api.post<ModalPreview>('/admin/product-updater/otomax-modal/apply', { fileName, rows })).data,
+    mutationFn: async () => (await api.post<HargaModalPreview>('/admin/product-updater/otomax-harga-modal/apply', { fileName, rows })).data,
     onSuccess: (data) => {
       setDone(data.summary);
       setConfirm(false);

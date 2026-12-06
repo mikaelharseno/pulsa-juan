@@ -621,7 +621,7 @@ export async function exportDetailProduk() {
 
 // ---- OtomaX TSV: Harga Modal only ----
 
-export const otomaxModalSchema = z.object({
+export const otomaxHargaModalSchema = z.object({
   fileName: z.string().trim().max(200).default('Produk.tsv'),
   rows: z
     .array(
@@ -637,18 +637,18 @@ export const otomaxModalSchema = z.object({
     .min(1)
     .max(5000),
 });
-export type OtomaxModalInput = z.infer<typeof otomaxModalSchema>;
+export type OtomaxHargaModalInput = z.infer<typeof otomaxHargaModalSchema>;
 
 /** Status of a Harga Modal row: SKIPPED is a Hrg Beli of 0 or less on a product, BILLER a PPOB check / pay code. */
-export type ModalRowStatus = 'CHANGED' | 'UNCHANGED' | 'SKIPPED' | 'BILLER';
+export type HargaModalRowStatus = 'CHANGED' | 'UNCHANGED' | 'SKIPPED' | 'BILLER';
 
-export interface ModalPreviewRow {
+export interface HargaModalPreviewRow {
   /** OtomaX code (Kode) */
   code: string;
   /** app package code; differs from `code` only on a market product an admin gave an OtomaX code */
   packageCode: string | null;
   name: string;
-  status: ModalRowStatus;
+  status: HargaModalRowStatus;
   oldCost: number | null;
   cost: number;
   hargaAgen: number | null;
@@ -657,7 +657,7 @@ export interface ModalPreviewRow {
 }
 
 /** Matches each TSV Kode to the packages whose OtomaX code it is, and to the billers' check / pay codes. */
-async function planOtomaxModal(input: OtomaxModalInput) {
+async function planOtomaxHargaModal(input: OtomaxHargaModalInput) {
   const pkgs = await prisma.package.findMany({
     where: { supplierSku: { not: null } },
     select: { id: true, code: true, name: true, supplierSku: true, hargaBeli: true, hargaAgen: true, archivedAt: true },
@@ -671,7 +671,7 @@ async function planOtomaxModal(input: OtomaxModalInput) {
     pkgsByCode.set(k, [...(pkgsByCode.get(k) ?? []), p]);
   }
 
-  const rows: ModalPreviewRow[] = [];
+  const rows: HargaModalPreviewRow[] = [];
   const unknown: { code: string; name: string; group: string }[] = [];
   const duplicates: string[] = [];
   const seen = new Set<string>();
@@ -695,7 +695,7 @@ async function planOtomaxModal(input: OtomaxModalInput) {
     }
     for (const p of matched) {
       const warnings: string[] = [];
-      let status: ModalRowStatus;
+      let status: HargaModalRowStatus;
       if (r.hargaBeli <= 0) {
         status = 'SKIPPED';
         warnings.push('Hrg Beli di TSV 0 atau minus: Harga Modal tidak diubah');
@@ -720,14 +720,14 @@ async function planOtomaxModal(input: OtomaxModalInput) {
   return { rejected, unknown, duplicates, rows, missing, summary, changes };
 }
 
-export async function previewOtomaxModal(input: OtomaxModalInput) {
-  const { changes: _changes, ...preview } = await planOtomaxModal(input);
+export async function previewOtomaxHargaModal(input: OtomaxHargaModalInput) {
+  const { changes: _changes, ...preview } = await planOtomaxHargaModal(input);
   return preview;
 }
 
 /** Writes Hrg Beli as Harga Modal; refuses the whole TSV when it has a Kode the app does not know or a Kode twice. */
-export async function applyOtomaxModal(adminId: string, input: OtomaxModalInput) {
-  const p = await planOtomaxModal(input);
+export async function applyOtomaxHargaModal(adminId: string, input: OtomaxHargaModalInput) {
+  const p = await planOtomaxHargaModal(input);
   if (p.unknown.length) {
     throw badRequest(`TSV ditolak: ${p.unknown.length} kode belum ada di app (${p.unknown.slice(0, 5).map((u) => u.code).join(', ')}). Tambahkan dulu lewat CSV Detail Produk.`, 'OTOMAX_UNKNOWN_CODES', { unknown: p.unknown });
   }
@@ -737,7 +737,7 @@ export async function applyOtomaxModal(adminId: string, input: OtomaxModalInput)
   }, { timeout: 60_000 });
   const counts = { NEW: 0, PRICE_CHANGED: p.summary.changed, DETAILS_CHANGED: 0, UNCHANGED: p.summary.unchanged, REACTIVATED: 0, ARCHIVED: 0, ERROR: 0 };
   const record = await prisma.productUpdate.create({
-    data: { adminId, fileName: input.fileName, summary: { source: 'OTOMAX_TSV', counts, modal: p.summary } as Prisma.InputJsonValue },
+    data: { adminId, fileName: input.fileName, summary: { source: 'OTOMAX_TSV', counts, hargaModal: p.summary } as Prisma.InputJsonValue },
   });
   await audit(adminId, 'PRODUCT_MODAL_UPDATE', 'ProductUpdate', record.id, { fileName: input.fileName, ...p.summary });
   return { id: record.id, rows: p.rows, missing: p.missing, summary: p.summary };

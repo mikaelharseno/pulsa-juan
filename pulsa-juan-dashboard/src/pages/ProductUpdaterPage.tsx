@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { api, errMsg, fmtDate, fmtRp } from '../api';
 import { ConfirmDialog, PageHeader } from '../components/common';
 import { FileDropZone } from '../components/DropZone';
-import { OtomaxModalCard } from '../components/OtomaxModalCard';
+import { OtomaxHargaModalCard } from '../components/OtomaxHargaModalCard';
 import { readCsv } from '../lib/csv';
 import { readXlsx } from '../lib/xlsx';
 
@@ -35,7 +35,7 @@ interface HistoryRow {
   id: string; fileName: string; createdAt: string; admin: { name: string; email: string } | null;
   summary: {
     source?: 'DETAIL_PRODUK' | 'OTOMAX_TSV'; counts: Partial<Record<Status | 'DEACTIVATED', number>>; rule?: Rule;
-    priceChanges?: { agentPrice: number; commission: number }; codeType?: 'OTOMAX' | 'MARKET'; modal?: { changed: number; missing: number };
+    priceChanges?: { agentPrice: number; commission: number }; codeType?: 'OTOMAX' | 'MARKET'; hargaModal?: { changed: number; missing: number };
   };
 }
 
@@ -215,7 +215,7 @@ export default function ProductUpdaterPage() {
         subtitle="Dua file, masing-masing satu tugas. CSV Detail Produk: menambah produk dan mengubah nama, kategori, keterangan, Harga Agen, Komisi dan Jenis. TSV OtomaX: hanya Harga Modal. Harga & komisi spesial per agen tidak pernah diubah oleh upload."
       />
 
-      <OtomaxModalCard />
+      <OtomaxHargaModalCard />
 
       <Paper sx={{ p: 2, mb: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap', mb: 1.5 }}>
@@ -382,8 +382,8 @@ export default function ProductUpdaterPage() {
                   </TableCell>
                   <TableCell>{h.admin?.name ?? '-'}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    {h.summary.modal
-                      ? `${h.summary.modal.changed} harga modal`
+                    {h.summary.hargaModal
+                      ? `${h.summary.hargaModal.changed} harga modal`
                       : h.summary.priceChanges
                       ? `${h.summary.priceChanges.agentPrice} harga agen · ${h.summary.priceChanges.commission} komisi`
                       : h.summary.rule ? `margin +${fmtRp(h.summary.rule.fixed)} +${h.summary.rule.percent}% ↑${fmtRp(h.summary.rule.roundTo)}` : '-'}

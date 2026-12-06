@@ -221,10 +221,10 @@ describe('OtomaX TSV: Harga Modal only (meeting 5 Dec 2026)', () => {
 
   it('refuses the whole TSV when it has a Kode the app does not know', async () => {
     const admin = await adminToken();
-    const preview = await request(app).post('/api/admin/product-updater/otomax-modal/preview').set(auth(admin)).send(tsv([['DY3', 7700], ['NOPE1', 1000]]));
+    const preview = await request(app).post('/api/admin/product-updater/otomax-harga-modal/preview').set(auth(admin)).send(tsv([['DY3', 7700], ['NOPE1', 1000]]));
     expect(preview.status).toBe(200);
     expect(preview.body).toMatchObject({ rejected: true, unknown: [expect.objectContaining({ code: 'NOPE1' })] });
-    const apply = await request(app).post('/api/admin/product-updater/otomax-modal/apply').set(auth(admin)).send(tsv([['DY3', 7700], ['NOPE1', 1000]]));
+    const apply = await request(app).post('/api/admin/product-updater/otomax-harga-modal/apply').set(auth(admin)).send(tsv([['DY3', 7700], ['NOPE1', 1000]]));
     expect(apply.status).toBe(400);
     expect(apply.body.code).toBe('OTOMAX_UNKNOWN_CODES');
     expect((await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } })).hargaBeli).toBe(8000);
@@ -235,7 +235,7 @@ describe('OtomaX TSV: Harga Modal only (meeting 5 Dec 2026)', () => {
     await prisma.biller.upsert({ where: { key: 'TEST_PLN' }, update: { checkCode: 'CEKPLNT', payCode: 'BYRPLNT' }, create: { key: 'TEST_PLN', name: 'PLN Test', checkCode: 'CEKPLNT', payCode: 'BYRPLNT' } });
     const before = await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } });
     const body = tsv([['DY3', 7700], ['FIGH10', 10000], ['DY52', 0], ['CEKPLNT', 0], ['BYRPLNT', -2100]]);
-    const preview = await request(app).post('/api/admin/product-updater/otomax-modal/preview').set(auth(admin)).send(body);
+    const preview = await request(app).post('/api/admin/product-updater/otomax-harga-modal/preview').set(auth(admin)).send(body);
     expect(preview.body.rejected).toBe(false);
     const byCode = Object.fromEntries(preview.body.rows.map((r: { code: string }) => [r.code, r]));
     expect(byCode.DY3).toMatchObject({ status: 'CHANGED', oldCost: 8000, cost: 7700 });
@@ -244,7 +244,7 @@ describe('OtomaX TSV: Harga Modal only (meeting 5 Dec 2026)', () => {
     expect(byCode.BYRPLNT.status).toBe('BILLER');
     expect(preview.body.missing.map((m: { code: string }) => m.code)).toEqual(expect.arrayContaining(['TDH1', '12K']));
 
-    const apply = await request(app).post('/api/admin/product-updater/otomax-modal/apply').set(auth(admin)).send(body);
+    const apply = await request(app).post('/api/admin/product-updater/otomax-harga-modal/apply').set(auth(admin)).send(body);
     expect(apply.status).toBe(200);
     expect(apply.body.summary).toMatchObject({ changed: 1, unchanged: 1, skipped: 1, billers: 2 });
     const after = await prisma.package.findUniqueOrThrow({ where: { code: 'DY3' } });
@@ -254,7 +254,7 @@ describe('OtomaX TSV: Harga Modal only (meeting 5 Dec 2026)', () => {
     expect(history.body.history[0].summary).toMatchObject({ source: 'OTOMAX_TSV', counts: { PRICE_CHANGED: 1 } });
 
     const staff = await adminToken('STAFF');
-    expect((await request(app).post('/api/admin/product-updater/otomax-modal/apply').set(auth(staff)).send(body)).status).toBe(403);
+    expect((await request(app).post('/api/admin/product-updater/otomax-harga-modal/apply').set(auth(staff)).send(body)).status).toBe(403);
   });
 });
 

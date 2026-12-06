@@ -263,11 +263,11 @@ export const postProductUpdaterPreview = asyncHandler(async (req: Request, res: 
 export const postProductUpdaterApply = asyncHandler(async (req: Request, res: Response) => {
   res.json(await updater.applyUpdate(req.admin!.adminId, parse(updater.updaterSchema, req.body)));
 });
-export const postOtomaxModalPreview = asyncHandler(async (req: Request, res: Response) => {
-  res.json(await updater.previewOtomaxModal(parse(updater.otomaxModalSchema, req.body)));
+export const postOtomaxHargaModalPreview = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await updater.previewOtomaxHargaModal(parse(updater.otomaxHargaModalSchema, req.body)));
 });
-export const postOtomaxModalApply = asyncHandler(async (req: Request, res: Response) => {
-  res.json(await updater.applyOtomaxModal(req.admin!.adminId, parse(updater.otomaxModalSchema, req.body)));
+export const postOtomaxHargaModalApply = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await updater.applyOtomaxHargaModal(req.admin!.adminId, parse(updater.otomaxHargaModalSchema, req.body)));
 });
 
 // ---- integrations ----
