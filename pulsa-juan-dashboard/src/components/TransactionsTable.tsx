@@ -1,4 +1,4 @@
-import { Box, Button, Chip, Paper, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Box, Button, Chip, Paper, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -24,6 +24,10 @@ export interface Trx {
   failReason: string | null;
   refundReason: string | null;
   supplierMessage: string | null;
+  /** time the order was held after a supply-side failure (saldo not refunded) */
+  heldAt: string | null;
+  heldReason: string | null;
+  supplierAttempt: number;
   createdAt: string;
   processedAt: string | null;
   refundedAt: string | null;
@@ -47,6 +51,7 @@ const PAGE_SIZE = 50;
 const STATUS_FILTERS = [
   { value: 'ALL', label: 'Semua' },
   { value: 'PENDING', label: 'Menunggu' },
+  { value: 'HELD', label: 'Ditahan' },
   { value: 'SUCCESS', label: 'Sukses' },
   { value: 'FAILED', label: 'Gagal' },
   { value: 'REFUNDED', label: 'Direfund' },
@@ -65,7 +70,17 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
   const q = useInfiniteQuery({
     queryKey: ['admin-transactions', status, applied, agentId ?? null],
     queryFn: async ({ pageParam }) =>
-      (await api.get<TrxPage>('/admin/transactions', { params: { status, search: applied || undefined, agentId, page: pageParam, pageSize: PAGE_SIZE } })).data,
+      (
+        await api.get<TrxPage>('/admin/transactions', {
+          params: {
+            ...(status === 'HELD' ? { held: '1' } : { status }),
+            search: applied || undefined,
+            agentId,
+            page: pageParam,
+            pageSize: PAGE_SIZE,
+          },
+        })
+      ).data,
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
     refetchInterval: 20_000,
@@ -77,6 +92,7 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
   const [fail, setFail] = useState<Trx | null>(null);
   const [refund, setRefund] = useState<Trx | null>(null);
   const [detail, setDetail] = useState<Trx | null>(null);
+  const [resend, setResend] = useState<Trx | null>(null);
   const [sn, setSn] = useState('');
   const [reason, setReason] = useState('');
   const settle = useMutation({
@@ -92,7 +108,18 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
       setReason('');
     },
   });
+  const resendMutation = useMutation({
+    mutationFn: async (id: string) => (await api.post<Trx>(`/admin/transactions/${id}/resend`)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-transactions'] });
+      qc.invalidateQueries({ queryKey: ['admin-agents'] });
+      qc.invalidateQueries({ queryKey: ['admin-agent'] });
+      setResend(null);
+    },
+  });
   const closeDialogs = () => {
+    setResend(null);
+    resendMutation.reset();
     setSucceed(null);
     setFail(null);
     setRefund(null);
@@ -183,7 +210,14 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
                     </>
                   )}
                 </TableCell>
-                <TableCell><StatusChip status={t.status} /></TableCell>
+                <TableCell>
+                  <StatusChip status={t.status} />
+                  {t.status === 'PENDING' && t.heldAt && (
+                    <Tooltip title={t.heldReason ?? ''}>
+                      <Chip size="small" color="warning" label="Ditahan" sx={{ ml: 0.5 }} />
+                    </Tooltip>
+                  )}
+                </TableCell>
                 <TableCell>
                   <Chip size="small" variant="outlined" label={t.fulfillmentMode === 'AUTO' ? `Otomatis · ${t.provider ?? '-'}` : t.provider && t.provider !== 'manual' ? `Manual · ${t.provider}` : 'Manual'} />
                 </TableCell>
@@ -206,6 +240,9 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
                   <Button size="small" onClick={() => setDetail(t)}>Detail</Button>
                   {t.status === 'PENDING' && (
                     <>
+                      {t.heldAt && t.provider === 'otomax' && (
+                        <Button size="small" variant="outlined" color="warning" sx={{ ml: 1 }} onClick={() => setResend(t)}>Kirim ulang</Button>
+                      )}
                       <Button size="small" variant="contained" color="success" sx={{ ml: 1 }} onClick={() => setSucceed(t)}>Sukses</Button>
                       <Button size="small" color="error" sx={{ ml: 1 }} onClick={() => setFail(t)}>Gagal</Button>
                     </>
@@ -230,6 +267,14 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
         </Box>
       )}
 
+      <ConfirmDialog open={!!resend} title={`Kirim ulang #${resend?.trxNumber ?? ''} ke OtomaX?`} confirmLabel="Kirim ulang" confirmColor="warning" busy={resendMutation.isPending} error={resendMutation.isError ? errMsg(resendMutation.error) : null} onClose={closeDialogs} onConfirm={() => resend && resendMutation.mutate(resend.id)}>
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          Pastikan deposit OtomaX cukup dan produk sudah normal. Order dikirim lagi sebagai kiriman ke-{(resend?.supplierAttempt ?? 1) + 1} (refID {resend?.trxNumber}R{(resend?.supplierAttempt ?? 1) + 1}); saldo agen tidak dipotong lagi.
+        </Typography>
+        {resend?.heldReason && (
+          <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', wordBreak: 'break-word' }}>Ditahan karena: {resend.heldReason}</Typography>
+        )}
+      </ConfirmDialog>
       <ConfirmDialog open={!!succeed} title={`Tandai sukses #${succeed?.trxNumber ?? ''}`} confirmLabel="Sukses" confirmColor="success" busy={settle.isPending} error={settle.isError ? errMsg(settle.error) : null} onClose={closeDialogs} onConfirm={() => succeed && settle.mutate({ id: succeed.id, body: { status: 'SUCCESS', serialNumber: sn || undefined } })}>
         <TextField label="SN / token (opsional)" fullWidth value={sn} onChange={(e) => setSn(e.target.value)} autoFocus />
       </ConfirmDialog>
@@ -263,7 +308,10 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
                 <TableRow><TableCell sx={{ color: 'text.secondary' }}>No. Referensi</TableCell><TableCell align="right" sx={{ fontFamily: 'monospace' }}>{detail.serialNumber}</TableCell></TableRow>
               )}
               {detail.provider === 'otomax' && (
-                <TableRow><TableCell sx={{ color: 'text.secondary' }}>OtomaX (refID #{detail.trxNumber})</TableCell><TableCell align="right" sx={{ fontFamily: 'monospace', fontSize: 12, wordBreak: 'break-word' }}>{detail.supplierMessage ?? 'belum ada balasan'}</TableCell></TableRow>
+                <TableRow><TableCell sx={{ color: 'text.secondary' }}>OtomaX (refID {detail.supplierAttempt > 1 ? `${detail.trxNumber}R${detail.supplierAttempt}` : `#${detail.trxNumber}`})</TableCell><TableCell align="right" sx={{ fontFamily: 'monospace', fontSize: 12, wordBreak: 'break-word' }}>{detail.supplierMessage ?? 'belum ada balasan'}</TableCell></TableRow>
+              )}
+              {detail.heldAt && (
+                <TableRow><TableCell sx={{ color: 'text.secondary' }}>Ditahan</TableCell><TableCell align="right" sx={{ fontSize: 12, wordBreak: 'break-word' }}>{fmtDate(detail.heldAt)} · {detail.heldReason ?? '-'}</TableCell></TableRow>
               )}
               {detail.refundedAt && (
                 <TableRow><TableCell sx={{ color: 'text.secondary' }}>Direfund</TableCell><TableCell align="right">{fmtDate(detail.refundedAt)} · {detail.refundReason}</TableCell></TableRow>
