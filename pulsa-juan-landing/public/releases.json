@@ -1,6 +1,20 @@
 {
-  "latest": "1.5.0",
+  "latest": "1.5.1",
   "releases": [
+    {
+      "version": "1.5.1",
+      "versionCode": 12,
+      "date": "2026-12-07",
+      "file": "/download/pulsa-juan-1.5.1.apk",
+      "sizeBytes": 198034955,
+      "sha256": "890db6c3119d9e648dd767ef1e6995125b1a3aa07e346cf2a159c8cad9c9961f",
+      "gitCommit": "28a940d9b43807c2fbb7067def35eb48d04bd88f",
+      "easBuildId": "68e90a82-18d3-4bfa-bd50-7f745f5114cc",
+      "notes": [
+        "Transaksi yang belum selesai setelah beberapa detik kini tampil \"Menunggu Proses\" dengan ikon jam oranye: saldo belum dikembalikan dan tim kami sedang mengeceknya, silakan hubungi CS untuk menanyakan statusnya",
+        "Status \"Menunggu Proses\" juga tampil di daftar Transaksi"
+      ]
+    },
     {
       "version": "1.5.0",
       "versionCode": 11,
