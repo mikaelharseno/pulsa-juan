@@ -5,6 +5,10 @@ isi berupa poin `- ` yang ditampilkan di landing page (Riwayat versi), jadi tuli
 Sebelum rilis: naikkan `expo.version` dan `expo.android.versionCode` di `app.json`, tambah bagian
 baru di sini, commit, lalu `npm run release:android`.
 
+## 1.5.1 (versionCode 12) — 2026-12-07
+- Transaksi yang belum selesai setelah beberapa detik kini tampil "Menunggu Proses" dengan ikon jam oranye: saldo belum dikembalikan dan tim kami sedang mengeceknya, silakan hubungi CS untuk menanyakan statusnya
+- Status "Menunggu Proses" juga tampil di daftar Transaksi
+
 ## 1.5.0 (versionCode 11) — 2026-12-06
 - Masuk lebih mudah: isi nomor HP dulu, lalu PIN. Nomor yang belum terdaftar langsung diarahkan ke Daftar
 - Form Daftar: kolom wajib bertanda *, tombol Daftar langsung menunjukkan kolom yang belum diisi, dan password bisa diintip
