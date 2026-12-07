@@ -1,6 +1,7 @@
 // Status values shared by backend, app and dashboard. Each UI maps `tone` to
 // its own colours; `agentLabel` is the wording shown in the agent app when it
-// differs from the admin wording.
+// differs from the admin wording; `awaitingLabel` is the agent wording for an
+// order the backend flags `awaitingProcess` (slow or held: saldo not refunded yet).
 
 export const TRANSACTION_STATUSES = ['PENDING', 'SUCCESS', 'FAILED', 'REFUNDED'] as const;
 export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number];
@@ -13,11 +14,12 @@ export type StatusTone = 'warning' | 'info' | 'success' | 'error' | 'neutral';
 export interface StatusMeta {
   label: string;
   agentLabel?: string;
+  awaitingLabel?: string;
   tone: StatusTone;
 }
 
 export const STATUS_META: Record<string, StatusMeta> = {
-  PENDING: { label: 'Menunggu', agentLabel: 'Diproses', tone: 'warning' },
+  PENDING: { label: 'Menunggu', agentLabel: 'Diproses', awaitingLabel: 'Menunggu Proses', tone: 'warning' },
   CLAIMED: { label: 'Klaim bayar', agentLabel: 'Menunggu konfirmasi', tone: 'info' },
   PAID: { label: 'Dibayar', agentLabel: 'Berhasil', tone: 'success' },
   SUCCESS: { label: 'Sukses', tone: 'success' },

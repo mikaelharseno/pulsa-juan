@@ -206,6 +206,8 @@ export interface Transaction {
   billCheckId?: string | null;
   refundReason?: string | null;
   refundedAt?: string | null;
+  /** PENDING for more than 8 s or held after a supply-side failure: shown as "Menunggu Proses", saldo not refunded yet */
+  awaitingProcess?: boolean;
   createdAt: string;
   processedAt: string | null;
 }

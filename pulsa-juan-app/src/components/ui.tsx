@@ -432,12 +432,18 @@ const TONE: Record<StatusTone, { bg: string; fg: string }> = {
   neutral: { bg: colors.divider, fg: colors.muted },
 };
 
-export function StatusPill({ status }: { status: string }) {
+/** Status pill; with `awaiting`, a PENDING order reads "Menunggu Proses" with a clock instead of the dot. */
+export function StatusPill({ status, awaiting = false }: { status: string; awaiting?: boolean }) {
   const meta = statusMeta(status, 'agent');
-  const s = { ...TONE[meta.tone], label: meta.label };
+  const showAwaiting = awaiting && !!meta.awaitingLabel;
+  const s = { ...TONE[meta.tone], label: showAwaiting ? meta.awaitingLabel! : meta.label };
   return (
     <View style={{ backgroundColor: s.bg, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, flexDirection: 'row', alignItems: 'center' }}>
-      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: s.fg, marginRight: 5 }} />
+      {showAwaiting ? (
+        <Ionicons name="time" size={11} color={s.fg} style={{ marginRight: 4 }} />
+      ) : (
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: s.fg, marginRight: 5 }} />
+      )}
       <Text style={{ color: s.fg, fontSize: font.tiny, fontWeight: '700' }}>{s.label}</Text>
     </View>
   );

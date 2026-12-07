@@ -139,7 +139,7 @@ export default function TransaksiScreen() {
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={styles.amount}>{formatRp(item.total)}</Text>
-                <View style={{ marginTop: 4 }}><StatusPill status={item.status} /></View>
+                <View style={{ marginTop: 4 }}><StatusPill status={item.status} awaiting={item.awaitingProcess} /></View>
               </View>
             </Pressable>
             {item.status === 'SUCCESS' || item.status === 'PENDING' ? (

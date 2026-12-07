@@ -22,7 +22,9 @@ export default function ResultScreen() {
   if (trx.isError) return <Screen title="Status Transaksi"><ErrorView message={(trx.error as Error).message} onRetry={() => trx.refetch()} /></Screen>;
   const t = trx.data!;
   const wa = toInternationalMobile(config.data?.cs.whatsapp ?? '');
-  const csText = `Halo CS, mohon dicek transaksi #${t.trxNumber} (${t.segmentLabel}${t.phoneNumber ? `, ${t.phoneNumber}` : ''}) yang ${t.status === 'PENDING' ? 'masih diproses' : t.status === 'FAILED' ? 'gagal' : 'bermasalah'}.`;
+  // PENDING past 8 s or held by the backend: no spinner, the saldo is not back yet
+  const awaiting = t.status === 'PENDING' && !!t.awaitingProcess;
+  const csText = `Halo CS, mohon dicek transaksi #${t.trxNumber} (${t.segmentLabel}${t.phoneNumber ? `, ${t.phoneNumber}` : ''}) yang ${awaiting ? 'masih menunggu proses' : t.status === 'PENDING' ? 'masih diproses' : t.status === 'FAILED' ? 'gagal' : 'bermasalah'}.`;
 
   const head =
     t.status === 'SUCCESS'
@@ -31,14 +33,21 @@ export default function ResultScreen() {
         ? { icon: 'close-circle' as const, color: colors.danger, title: 'Transaksi Gagal', sub: t.failReason ? `Alasan: ${t.failReason}. Saldo telah dikembalikan.` : 'Saldo telah dikembalikan ke akun Anda.' }
         : t.status === 'REFUNDED'
           ? { icon: 'return-down-back' as const, color: colors.muted, title: 'Transaksi Direfund', sub: `${t.refundReason ? `Alasan: ${t.refundReason}. ` : ''}Saldo ${formatRp(t.total)} telah dikembalikan.` }
-          : { icon: 'time' as const, color: colors.warning, title: 'Sedang Diproses', sub: 'Pesanan sedang kami proses. Halaman ini akan diperbarui otomatis.' };
+          : awaiting
+            ? {
+                icon: 'time' as const,
+                color: colors.warning,
+                title: 'Menunggu Proses',
+                sub: 'Pesanan Anda sedang kami cek. Saldo belum dikembalikan. Silakan hubungi CS untuk menanyakan status transaksi.',
+              }
+            : { icon: 'time' as const, color: colors.warning, title: 'Sedang Diproses', sub: 'Pesanan sedang kami proses. Halaman ini akan diperbarui otomatis.' };
 
   return (
     <Screen title="Status Transaksi" back={from === 'list'}>
       <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
         <View style={{ alignItems: 'center', paddingVertical: 20 }}>
           <View style={{ width: 88, height: 88, borderRadius: 28, backgroundColor: t.status === 'SUCCESS' ? colors.tealSoft : t.status === 'FAILED' ? '#FEE2E2' : t.status === 'REFUNDED' ? colors.divider : '#FFF4DE', alignItems: 'center', justifyContent: 'center' }}>
-            {t.status === 'PENDING' ? <ActivityIndicator size="large" color={colors.warning} /> : <Ionicons name={head.icon} size={56} color={head.color} />}
+            {t.status === 'PENDING' && !awaiting ? <ActivityIndicator size="large" color={colors.warning} /> : <Ionicons name={head.icon} size={56} color={head.color} />}
           </View>
           <Text style={{ fontSize: 19, fontWeight: '700', color: colors.ink, marginTop: 14, letterSpacing: -0.4 }}>{head.title}</Text>
           <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 6, fontSize: font.body }}>{head.sub}</Text>
