@@ -118,6 +118,18 @@ export function supplierFailedAlert(t: AlertTrx, reason: string | null) {
     .join('\n');
 }
 
+export function heldOrderAlert(t: AlertTrx, reason: string) {
+  return [
+    `⏸️ <b>Order #${t.trxNumber} ditahan</b>: saldo agen BELUM direfund`,
+    ...trxLines(t, null),
+    `Pesan: <i>${escapeHtml(reason.slice(0, 300))}</i>`,
+    'Kirim ulang, Sukses + SN, atau Gagal &amp; refund di dashboard.',
+    orderLink(t),
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export function supplierUnreachableAlert(t: AlertTrx, error: string) {
   return [
     `🚨 <b>Order #${t.trxNumber} tidak terkirim ke OtomaX</b>`,

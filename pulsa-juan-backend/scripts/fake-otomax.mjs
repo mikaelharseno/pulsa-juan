@@ -2,6 +2,8 @@
 // Local stand-in for an OtomaX center (dev only). Answers /trx like OtomaX
 // ("akan diproses"), then calls our report URL with SUKSES + SN a few seconds
 // later. Products whose code starts with FAIL get a GAGAL reply instead.
+// HOLD_FIRST=1 answers every first send "GAGAL karena timeout" (the backend holds
+// the order); a resend from the dashboard (refID "<n>R<attempt>") then goes through.
 //
 // Bills: CEK* products are bill checks, BYR* products pay them (sample wording
 // from pulsa-juan-common SAMPLE_BILL_REPLIES). A customer id ending in 0 has no
@@ -19,6 +21,7 @@ const PORT = Number(process.env.PORT ?? 6969);
 const REPORT_URL = process.env.REPORT_URL ?? 'http://localhost:3030/api/fulfillment/otomax/report?key=dev-report-key';
 const DELAY_MS = Number(process.env.DELAY_MS ?? 3000);
 const BILL_MODE = process.env.BILL_MODE === 'sync' ? 'sync' : 'async';
+const HOLD_FIRST = process.env.HOLD_FIRST === '1';
 
 const rp = (n) => n.toLocaleString('id-ID');
 
@@ -50,6 +53,7 @@ http
     console.log('trx', q);
     const tag = `R#${q.refID} ${q.product}.${q.dest}`;
     if (q.product?.startsWith('FAIL')) return res.end(`${tag} GAGAL. Produk sedang gangguan`);
+    if (HOLD_FIRST && !q.product?.startsWith('CEK') && /^\d+$/.test(q.refID ?? '')) return res.end(`${tag} GAGAL karena timeout. Saldo 1.000.000`);
     const pending = `${tag} akan diproses @${new Date().toLocaleTimeString('id-ID')}`;
     if (q.product?.startsWith('CEK')) {
       const bill = `R#${q.refID} ${billReply(q.product, q.dest ?? '')}`;

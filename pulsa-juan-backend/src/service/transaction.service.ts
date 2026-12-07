@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { Agent, Prisma, TransactionStatus } from '../../prisma/generated';
 import { prisma } from '../../prisma/client';
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors';
+import { otomaxRequest, otomaxRefId, otomaxOutcome } from './fulfillment/otomax';
 import { audit } from './audit.service';
 import { billerUsable, checkResult, checkView, claimCheck, getAgentCheck, payableCheck, startAgentCheck } from './bill.service';
 import { getFulfillmentProvider, PurchaseOutcome, providerFor } from './fulfillment';
@@ -24,7 +25,14 @@ import { verifyAgentPin } from './agentAuth.service';
 import { assertPlusAllowed } from './kyc.service';
 import { getConfig } from './config.service';
 import { initialSellPrice } from './sellPrice.service';
-import { manualOrderAlert, queueAdminAlert, stuckOrderAlert, supplierFailedAlert, supplierUnreachableAlert } from './telegram.service';
+import {
+  heldOrderAlert,
+  manualOrderAlert,
+  queueAdminAlert,
+  stuckOrderAlert,
+  supplierFailedAlert,
+  supplierUnreachableAlert,
+} from './telegram.service';
 
 const stepSchema = z.object({ nodeId: z.string().min(1), type: z.string().min(1) }).passthrough();
 
@@ -70,6 +78,8 @@ export const adminListSchema = z.object({
   status: z.string().optional(),
   search: z.string().optional(),
   agentId: z.string().optional(),
+  /** "1": only PENDING orders held for manual handling (Transaction.heldAt set) */
+  held: z.enum(['1']).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(200).optional(),
 });
@@ -225,7 +235,8 @@ export async function createTransaction(agent: Agent, input: z.infer<typeof crea
     // saldo is already debited and the order exists: never fail the request here
     const message = (error as Error).message ?? String(error);
     console.error(`fulfilment dispatch failed for #${transaction.trxNumber}`, message);
-    await prisma.transaction.update({ where: { id: transaction.id }, data: { supplierMessage: `Tidak terkirim: ${message}`.slice(0, 1000) } });
+    const reason = `Tidak terkirim: ${message}`.slice(0, 1000);
+    await prisma.transaction.update({ where: { id: transaction.id }, data: { supplierMessage: reason, heldAt: new Date(), heldReason: reason } });
     queueAdminAlert(supplierUnreachableAlert(transaction, message));
   }
   return { transaction: await prisma.transaction.findUniqueOrThrow({ where: { id: transaction.id } }), reused: false };
@@ -235,16 +246,23 @@ export async function createTransaction(agent: Agent, input: z.infer<typeof crea
  * Records a supplier reply/report on the order and settles it when final.
  * Safe to call twice for the same order (purchase reply and report racing):
  * the guarded settle turns the second one into a no-op.
+ * A HELD outcome keeps the order PENDING (no refund) and marks it held for an admin.
+ * With `attempt`, a report about an earlier send attempt (the order was resent since)
+ * is only recorded, never applied.
  */
-export async function applySupplierOutcome(id: string, outcome: PurchaseOutcome) {
+export async function applySupplierOutcome(id: string, outcome: PurchaseOutcome, attempt?: number) {
+  const current = attempt === undefined ? null : await prisma.transaction.findUnique({ where: { id }, select: { supplierAttempt: true } });
+  const stale = !!current && current.supplierAttempt !== attempt;
+  const message = outcome.message === undefined ? undefined : stale ? `(laporan kiriman ke-${attempt}) ${outcome.message}` : outcome.message;
   const trx = await prisma.transaction.update({
     where: { id },
     data: {
-      ...(outcome.message !== undefined ? { supplierMessage: outcome.message.slice(0, 1000) } : {}),
-      ...(outcome.supplierRef ? { supplierRef: outcome.supplierRef } : {}),
+      ...(message !== undefined ? { supplierMessage: message.slice(0, 1000) } : {}),
+      ...(outcome.supplierRef && !stale ? { supplierRef: outcome.supplierRef } : {}),
     },
   });
-  if (outcome.status === 'PENDING' || trx.status !== 'PENDING') return trx;
+  if (stale || outcome.status === 'PENDING' || trx.status !== 'PENDING') return trx;
+  if (outcome.status === 'HELD') return holdTransaction(trx, outcome.reason);
   try {
     const settled = await settleTransaction(
       id,
@@ -257,6 +275,48 @@ export async function applySupplierOutcome(id: string, outcome: PurchaseOutcome)
     if (error instanceof HttpError && error.status === 409) return prisma.transaction.findUniqueOrThrow({ where: { id } });
     throw error;
   }
+}
+
+/**
+ * Keep a PENDING order for manual handling after a supply-side failure: stamps heldAt
+ * (first hold only) and heldReason, and alerts admins unless the same reason was already
+ * reported (purchase reply and report carrying the same text).
+ */
+async function holdTransaction(trx: { id: string; heldReason: string | null }, reason: string) {
+  const heldReason = reason.slice(0, 1000);
+  await prisma.transaction.updateMany({ where: { id: trx.id, heldAt: null }, data: { heldAt: new Date() } });
+  const held = await prisma.transaction.update({ where: { id: trx.id }, data: { heldReason } });
+  if (trx.heldReason !== heldReason) queueAdminAlert(heldOrderAlert(held, heldReason));
+  return held;
+}
+
+/**
+ * Admin "Kirim ulang ke OtomaX": sends a PENDING OtomaX order again as a new attempt
+ * (refID "<trxNumber>R<attempt>") and applies the reply like the first send.
+ * An unreachable OtomaX leaves the order held and answers 502.
+ */
+export async function resendTransaction(id: string, adminId: string) {
+  const trx = await prisma.transaction.findUnique({
+    where: { id },
+    include: { package: { select: { supplierSku: true } }, billCheck: { select: { biller: { select: { payCode: true } } } } },
+  });
+  if (!trx) throw notFound('Transaksi tidak ditemukan');
+  if (trx.status !== 'PENDING' || trx.provider !== 'otomax') throw conflict('Hanya order OtomaX yang masih diproses yang bisa dikirim ulang');
+  const productCode = trx.billCheck ? trx.billCheck.biller.payCode : trx.package?.supplierSku;
+  const dest = trx.phoneNumber ?? trx.customerId;
+  if (!productCode || !dest) throw conflict('Kode produk atau tujuan kosong');
+
+  const { supplierAttempt: attempt } = await prisma.transaction.update({ where: { id }, data: { supplierAttempt: { increment: 1 } } });
+  await audit(adminId, 'TRANSACTION_RESEND', 'Transaction', id, { attempt, refId: otomaxRefId(trx.trxNumber, attempt) });
+  let message: string;
+  try {
+    message = await otomaxRequest(productCode, dest, otomaxRefId(trx.trxNumber, attempt));
+  } catch (error) {
+    const reason = `Tidak terkirim (kiriman ke-${attempt}): ${(error as Error).message}`.slice(0, 1000);
+    await prisma.transaction.update({ where: { id }, data: { supplierMessage: reason, heldReason: reason } });
+    throw new HttpError(502, `OtomaX tidak bisa dihubungi: ${(error as Error).message}`);
+  }
+  return applySupplierOutcome(id, otomaxOutcome(message), attempt);
 }
 
 /** Cron: one Telegram alert per order still PENDING after ALERT_PENDING_MINUTES (default 10). */
@@ -398,10 +458,29 @@ export function agentFailReason(reason: string | null) {
   return cleaned || 'Gagal diproses oleh supplier';
 }
 
-/** Order as the agent app gets it: no raw supplier messages or refs. */
-export function forAgent<T extends { failReason: string | null; supplierMessage?: string | null; supplierRef?: string | null }>(trx: T) {
-  const { supplierMessage: _m, supplierRef: _r, ...rest } = trx;
-  return { ...rest, failReason: agentFailReason(trx.failReason) };
+/** Milliseconds a PENDING order may take before the app shows it as "Menunggu Proses". */
+export const AWAITING_PROCESS_AFTER_MS = 8000;
+
+/**
+ * Order as the agent app gets it: no raw supplier messages or refs. `awaitingProcess`
+ * is true for a PENDING order that is held or older than AWAITING_PROCESS_AFTER_MS;
+ * the app then shows "Menunggu Proses" and asks the agent to contact CS.
+ */
+export function forAgent<
+  T extends {
+    failReason: string | null;
+    status: string;
+    createdAt: Date;
+    heldAt?: Date | null;
+    heldReason?: string | null;
+    supplierMessage?: string | null;
+    supplierRef?: string | null;
+  },
+>(trx: T) {
+  const { supplierMessage: _m, supplierRef: _r, heldReason: _h, ...rest } = trx;
+  const awaitingProcess =
+    trx.status === 'PENDING' && (!!trx.heldAt || Date.now() - trx.createdAt.getTime() > AWAITING_PROCESS_AFTER_MS);
+  return { ...rest, failReason: agentFailReason(trx.failReason), awaitingProcess };
 }
 
 /**
@@ -465,6 +544,10 @@ export async function adminList(q: z.infer<typeof adminListSchema>) {
   const where: Prisma.TransactionWhereInput = {};
   if (q.status && q.status !== 'ALL') where.status = q.status as TransactionStatus;
   if (q.agentId) where.agentId = q.agentId;
+  if (q.held === '1') {
+    where.status = 'PENDING';
+    where.heldAt = { not: null };
+  }
   if (q.search) {
     const n = Number(q.search);
     where.OR = [

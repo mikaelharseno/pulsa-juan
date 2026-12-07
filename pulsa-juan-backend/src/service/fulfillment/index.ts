@@ -10,7 +10,9 @@ import { otomaxConfig, OtomaxProvider } from './otomax';
 export type PurchaseOutcome =
   | { status: 'PENDING'; supplierRef?: string; message?: string }
   | { status: 'SUCCESS'; serialNumber?: string; supplierRef?: string; message?: string }
-  | { status: 'FAILED'; reason: string; supplierRef?: string; message?: string };
+  | { status: 'FAILED'; reason: string; supplierRef?: string; message?: string }
+  /** Supply-side failure (timeout, our OtomaX deposit, outage): the order stays PENDING for an admin and the saldo is not refunded */
+  | { status: 'HELD'; reason: string; supplierRef?: string; message?: string };
 
 export interface PurchaseRequest {
   id: string;
@@ -21,6 +23,8 @@ export interface PurchaseRequest {
   customerId: string | null;
   phoneNumber: string | null;
   total: number;
+  /** Send attempt number; above 1 the OtomaX refID gets an "R<attempt>" suffix */
+  attempt?: number;
 }
 
 export interface FulfillmentProvider {

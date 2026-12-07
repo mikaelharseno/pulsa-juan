@@ -2,7 +2,7 @@ import http from 'http';
 import { AddressInfo } from 'net';
 import { FlowStep, PackagePublic } from 'pulsa-juan-common';
 
-import { parseOtomaxMessage, unwrapOtomaxReply } from '../src/service/fulfillment/otomax';
+import { parseOtomaxMessage, parseOtomaxRefId, unwrapOtomaxReply } from '../src/service/fulfillment/otomax';
 import { sendAdminAlert, setTelegramSender, telegramConfigured } from '../src/service/telegram.service';
 import { alertStuckOrders } from '../src/service/transaction.service';
 import { adminToken, app, auth, giveSaldo, prisma, registerAgent, request, resetDb } from './helpers';
@@ -77,7 +77,10 @@ describe('parseOtomaxMessage', () => {
     expect(parseOtomaxMessage('R#123 DY3.085612345678 akan diproses @14:02')).toEqual({ status: 'PENDING' });
     expect(parseOtomaxMessage('T#991 R#123 DY3.0856.. SUKSES. SN: 0412345678901. Saldo 100.000 - 8.000 = 92.000')).toEqual({ status: 'SUCCESS', serialNumber: '0412345678901' });
     expect(parseOtomaxMessage('R#123 DY3.0856.. GAGAL. Nomor tujuan salah')).toEqual({ status: 'FAILED' });
-    expect(parseOtomaxMessage('Saldo tidak cukup')).toEqual({ status: 'FAILED' });
+    expect(parseOtomaxMessage('Saldo tidak cukup')).toEqual({ status: 'HELD' });
+    expect(parseOtomaxMessage('R#48 LINK10.085659595659 GAGAL karena timeout. Saldo 345,750')).toEqual({ status: 'HELD' });
+    expect(parseOtomaxMessage('R#5 VGR10.0856 GAGAL. Produk sedang gangguan')).toEqual({ status: 'HELD' });
+    expect(parseOtomaxMessage('R#6 DANA10.0856 GAGAL. Nomor tidak terdaftar')).toEqual({ status: 'FAILED' });
     expect(parseOtomaxMessage('Sukses tapi gagal?')).toEqual({ status: 'PENDING' });
   });
   it('reads the replies of our center (test order 2026-10-26)', () => {
@@ -187,9 +190,83 @@ describe('OtomaX fulfilment', () => {
     await giveSaldo(agent.id, 20000);
     const trx = await buyDy3(token, '085612345670');
     expect(trx).toMatchObject({ status: 'PENDING', provider: 'otomax' });
-    expect((await prisma.transaction.findUniqueOrThrow({ where: { id: trx.id } })).supplierMessage).toMatch(/^Tidak terkirim/);
+    const row = await prisma.transaction.findUniqueOrThrow({ where: { id: trx.id } });
+    expect(row.supplierMessage).toMatch(/^Tidak terkirim/);
+    expect(row.heldAt).toBeTruthy();
     await flush();
     expect(alerts.some((a) => a.includes(`Order #${trx.trxNumber} tidak terkirim ke OtomaX`))).toBe(true);
+  });
+
+  it('a supply-side GAGAL holds the order: PENDING, saldo not refunded, admin alerted', async () => {
+    enableOtomax(otomaxUrl());
+    reply = 'R#3 DY3.085612345671 GAGAL karena timeout. Saldo 345,750 @18:35';
+    const { token, agent } = await registerAgent('Held');
+    await giveSaldo(agent.id, 20000);
+    const trx = await buyDy3(token, '085612345671');
+    expect(trx).toMatchObject({ status: 'PENDING', awaitingProcess: true });
+    expect('heldReason' in trx).toBe(false);
+    const row = await prisma.transaction.findUniqueOrThrow({ where: { id: trx.id } });
+    expect(row.heldAt).toBeTruthy();
+    expect(row.heldReason).toContain('timeout');
+    expect((await request(app).get('/api/agent/me').set(auth(token))).body.saldo).toBe(20000 - trx.total);
+    await flush();
+    expect(alerts.filter((a) => a.includes(`Order #${trx.trxNumber} ditahan`))).toHaveLength(1);
+
+    // the same text in the report does not alert twice
+    alerts.length = 0;
+    await request(app).get('/api/fulfillment/otomax/report').query({ key: 'rk-test', refid: trx.trxNumber, message: reply });
+    await flush();
+    expect(alerts).toHaveLength(0);
+
+    reply = 'R#4 DY3.085612345672 GAGAL. Saldo tidak cukup. Hrg 8,500, Saldo 1,550';
+    const broke = await buyDy3(token, '085612345672');
+    expect(broke.status).toBe('PENDING');
+
+    const admin = await adminToken();
+    const held = await request(app).get('/api/admin/transactions').query({ held: '1', agentId: agent.id }).set(auth(admin));
+    expect(held.body.transactions.map((t: { id: string }) => t.id).sort()).toEqual([trx.id, broke.id].sort());
+  });
+
+  it('Kirim ulang resends as "<trx>R2"; a late attempt-1 GAGAL report is ignored', async () => {
+    enableOtomax(otomaxUrl());
+    reply = 'GAGAL. Saldo tidak cukup';
+    const { token, agent } = await registerAgent('Resend');
+    await giveSaldo(agent.id, 20000);
+    const trx = await buyDy3(token, '085612345673');
+    expect(trx.status).toBe('PENDING');
+
+    const admin = await adminToken();
+    hits.length = 0;
+    reply = `#9 DY3.085612345673 SUKSES. SN: 0499887766`;
+    const resent = await request(app).post(`/api/admin/transactions/${trx.id}/resend`).set(auth(admin));
+    expect(resent.status).toBe(200);
+    expect(hits[0].searchParams.get('refID')).toBe(`${trx.trxNumber}R2`);
+    expect(resent.body).toMatchObject({ status: 'SUCCESS', serialNumber: '0499887766', supplierAttempt: 2 });
+
+    // attempt 1's report arrives late: recorded only
+    await request(app).get('/api/fulfillment/otomax/report').query({ key: 'rk-test', refid: trx.trxNumber, message: 'GAGAL. Nomor salah' });
+    const after = await prisma.transaction.findUniqueOrThrow({ where: { id: trx.id } });
+    expect(after.status).toBe('SUCCESS');
+    expect(after.supplierMessage).toContain('(laporan kiriman ke-1)');
+    expect((await request(app).get('/api/agent/me').set(auth(token))).body.saldo).toBe(20000 - trx.total);
+
+    // a settled order cannot be resent
+    expect((await request(app).post(`/api/admin/transactions/${trx.id}/resend`).set(auth(admin))).status).toBe(409);
+    expect(parseOtomaxRefId(`${trx.trxNumber}R2`)).toEqual({ trxNumber: trx.trxNumber, attempt: 2 });
+  });
+
+  it('awaitingProcess: false right after buying, true after 8 s', async () => {
+    enableOtomax(otomaxUrl());
+    reply = 'R#7 DY3.085612345674 akan diproses';
+    const { token, agent } = await registerAgent('Waiting');
+    await giveSaldo(agent.id, 20000);
+    const trx = await buyDy3(token, '085612345674');
+    expect(trx).toMatchObject({ status: 'PENDING', awaitingProcess: false });
+    await prisma.transaction.update({ where: { id: trx.id }, data: { createdAt: new Date(Date.now() - 9000) } });
+    const later = await request(app).get(`/api/agent/transactions/${trx.id}`).set(auth(token));
+    expect(later.body.awaitingProcess).toBe(true);
+    const list = await request(app).get('/api/agent/transactions').set(auth(token));
+    expect(list.body.transactions[0].awaitingProcess).toBe(true);
   });
 
   it('integration status never leaks secrets; telegram test sends', async () => {

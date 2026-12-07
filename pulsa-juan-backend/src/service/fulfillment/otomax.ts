@@ -40,6 +40,9 @@ export function otomaxConfig(): OtomaxConfig | null {
 const DEFAULT_SUCCESS_RE = /\b(sukses|berhasil|success)\b/i;
 const DEFAULT_FAIL_RE =
   /\b(gagal|failed|salah|ditolak|gangguan|dibatalkan|batal|invalid|tidak (?:tersedia|aktif|valid|terdaftar|dikenal|sesuai|bisa|ditemukan)|saldo (?:tidak cukup|kurang)|stok (?:kosong|habis)|produk (?:kosong|habis|tidak))\b/i;
+/** Regex for a GAGAL reply caused on the supply side (our deposit, supplier timeout or outage): the order is held, not refunded. */
+const DEFAULT_HOLD_RE =
+  /\b(time ?out|saldo (?:tidak cukup|kurang)|gangguan|stok (?:kosong|habis)|produk (?:kosong|habis)|sedang (?:offline|maintenance))\b/i;
 const DEFAULT_SN_RE = /\b(?:SN|S\/N|Token)(?:\s*\/\s*Ref)?\s*[:=.]?\s*([0-9A-Za-z][0-9A-Za-z/-]{3,})/i;
 
 function envRe(name: string, fallback: RegExp) {
@@ -54,19 +57,23 @@ function envRe(name: string, fallback: RegExp) {
 }
 
 export interface ParsedOtomaxMessage {
-  status: 'PENDING' | 'SUCCESS' | 'FAILED';
+  status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'HELD';
   serialNumber?: string;
 }
 
 /**
  * Classifies an OtomaX reply/report. Success and failure wording both present
  * (or neither, e.g. "akan diproses") → PENDING: an admin or a later report decides.
+ * A failure caused on the supply side (OTOMAX_HOLD_RE: timeout, our deposit empty,
+ * gangguan, stok kosong) → HELD: the order waits for an admin instead of refunding.
  */
 export function parseOtomaxMessage(text: string): ParsedOtomaxMessage {
   const msg = (text ?? '').trim();
   const ok = envRe('OTOMAX_SUCCESS_RE', DEFAULT_SUCCESS_RE).test(msg);
   const failed = envRe('OTOMAX_FAIL_RE', DEFAULT_FAIL_RE).test(msg);
-  if (failed && !ok) return { status: 'FAILED' };
+  if (failed && !ok) {
+    return envRe('OTOMAX_HOLD_RE', DEFAULT_HOLD_RE).test(msg) ? { status: 'HELD' } : { status: 'FAILED' };
+  }
   if (ok && !failed) {
     const sn = envRe('OTOMAX_SN_RE', DEFAULT_SN_RE).exec(msg)?.[1]?.replace(/[.,;]+$/, '');
     return { status: 'SUCCESS', ...(sn ? { serialNumber: sn } : {}) };
@@ -106,6 +113,27 @@ export async function otomaxRequest(product: string, dest: string, refId: string
   return message;
 }
 
+/** OtomaX refID of an order: the bare trxNumber on the first send, "<trxNumber>R<attempt>" on a resend (OtomaX refuses a refID it has seen). */
+export function otomaxRefId(trxNumber: number, attempt: number) {
+  return attempt > 1 ? `${trxNumber}R${attempt}` : String(trxNumber);
+}
+
+/** Splits an order refID back into its trxNumber and send attempt; null for anything else. */
+export function parseOtomaxRefId(refId: string): { trxNumber: number; attempt: number } | null {
+  const m = /^(\d+)(?:R(\d+))?$/i.exec(refId.trim());
+  if (!m) return null;
+  return { trxNumber: Number(m[1]), attempt: m[2] ? Number(m[2]) : 1 };
+}
+
+/** Turns an OtomaX reply/report text into the outcome applied to the order. */
+export function otomaxOutcome(message: string): PurchaseOutcome {
+  const parsed = parseOtomaxMessage(message);
+  if (parsed.status === 'FAILED') return { status: 'FAILED', reason: message, message };
+  if (parsed.status === 'HELD') return { status: 'HELD', reason: message, message };
+  if (parsed.status === 'SUCCESS') return { status: 'SUCCESS', serialNumber: parsed.serialNumber, message };
+  return { status: 'PENDING', message };
+}
+
 /** refID of a bill check: OTOMAX_CHECK_REF_PREFIX (default "C") + BillCheck.number. */
 export function checkRefPrefix() {
   return process.env.OTOMAX_CHECK_REF_PREFIX || 'C';
@@ -123,10 +151,7 @@ export class OtomaxProvider implements FulfillmentProvider {
   async purchase(req: PurchaseRequest): Promise<PurchaseOutcome> {
     const dest = req.phoneNumber ?? req.customerId;
     if (!req.productCode || !dest) throw new Error('Kode produk atau tujuan kosong');
-    const message = await otomaxRequest(req.productCode, dest, String(req.trxNumber));
-    const parsed = parseOtomaxMessage(message);
-    if (parsed.status === 'FAILED') return { status: 'FAILED', reason: message, message };
-    if (parsed.status === 'SUCCESS') return { status: 'SUCCESS', serialNumber: parsed.serialNumber, message };
-    return { status: 'PENDING', message };
+    const message = await otomaxRequest(req.productCode, dest, otomaxRefId(req.trxNumber, req.attempt ?? 1));
+    return otomaxOutcome(message);
   }
 }

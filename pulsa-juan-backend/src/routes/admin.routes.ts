@@ -14,6 +14,7 @@ router.put('/topups/:id', c.putTopUp);
 
 router.get('/transactions', c.getTransactions);
 router.put('/transactions/:id', c.putTransaction);
+router.post('/transactions/:id/resend', requireRole('OWNER', 'ADMIN'), c.postTransactionResend);
 
 router.get('/agents', c.getAgents);
 router.get('/agents/:id', c.getAgent);

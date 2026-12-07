@@ -518,6 +518,12 @@ model Transaction {
   supplierMessage String?
   /// set once the "order stuck PENDING" Telegram alert went out
   stuckAlertedAt DateTime?
+  /// time the order was first held for manual handling (supply-side GAGAL or not sent); saldo not refunded
+  heldAt         DateTime?
+  /// supplier text or send error that caused the latest hold (admin-only)
+  heldReason     String?
+  /// OtomaX send attempt; a resend uses refID "<trxNumber>R<attempt>"
+  supplierAttempt Int              @default(1)
   /// bill payment: the check that priced this order (amountBase = its bill)
   billCheckId    String?           @unique
   billCheck      BillCheck?        @relation(fields: [billCheckId], references: [id])

@@ -6,7 +6,7 @@ import { prisma } from '../../prisma/client';
 import { asyncHandler, HttpError, notFound } from '../lib/errors';
 import { parse } from '../lib/validate';
 import { reportCheck } from '../service/bill.service';
-import { checkRefPrefix, parseOtomaxMessage } from '../service/fulfillment/otomax';
+import { checkRefPrefix, otomaxOutcome, parseOtomaxRefId } from '../service/fulfillment/otomax';
 import { applySupplierOutcome, settleTransaction } from '../service/transaction.service';
 
 // Supplier result callback (semi-automated fulfilment). Body is our normalised
@@ -71,22 +71,14 @@ export const otomaxReport = asyncHandler(async (req: Request, res: Response) => 
     if (!known) console.warn(`otomax report for unknown check ${rawRef}: ${message.slice(0, 120)}`);
     return res.type('text/plain').send('OK');
   }
-  const refId = Number(rawRef);
-  const trx = Number.isInteger(refId) && refId > 0
-    ? await prisma.transaction.findFirst({ where: { trxNumber: refId, provider: 'otomax' }, select: { id: true } })
+  const ref = parseOtomaxRefId(rawRef);
+  const trx = ref && ref.trxNumber > 0 && ref.trxNumber < 2 ** 31
+    ? await prisma.transaction.findFirst({ where: { trxNumber: ref.trxNumber, provider: 'otomax' }, select: { id: true } })
     : null;
   if (!trx) {
     console.warn(`otomax report for unknown refid ${params.refid}: ${message.slice(0, 120)}`);
     return res.type('text/plain').send('OK');
   }
-  const parsed = parseOtomaxMessage(message);
-  await applySupplierOutcome(
-    trx.id,
-    parsed.status === 'FAILED'
-      ? { status: 'FAILED', reason: message, message }
-      : parsed.status === 'SUCCESS'
-        ? { status: 'SUCCESS', serialNumber: parsed.serialNumber, message }
-        : { status: 'PENDING', message },
-  );
+  await applySupplierOutcome(trx.id, otomaxOutcome(message), ref!.attempt);
   res.type('text/plain').send('OK');
 });
