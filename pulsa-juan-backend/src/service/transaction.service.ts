@@ -15,7 +15,8 @@ import { prisma } from '../../prisma/client';
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors';
 import { otomaxRequest, otomaxRefId, otomaxOutcome } from './fulfillment/otomax';
 import { audit } from './audit.service';
-import { billerUsable, checkResult, checkView, claimCheck, getAgentCheck, payableCheck, startAgentCheck } from './bill.service';
+import { dayParam, dayRange } from '../lib/dayRange';
+import { billerUsable, checkResult, checkView, claimCheck, claimNameCheck, getAgentCheck, nameCheckBillerFor, payableCheck, startAgentCheck, usableNameCheck } from './bill.service';
 import { getFulfillmentProvider, PurchaseOutcome, providerFor } from './fulfillment';
 import { commissionFor, packagesForAgent } from './pricing.service';
 import { getPrefixEntries } from './prefix.service';
@@ -46,6 +47,8 @@ export const createTransactionSchema = z.object({
   pin: z.string().trim().regex(/^\d{6}$/, 'PIN 6 angka').optional(),
   /** sell price typed on the confirm screen (1.3.0+); saved for the product like an edit on the result screen */
   sellPrice: z.number().int().min(0).max(100_000_000).optional(),
+  /** the NAME check the agent confirmed on the "Cek nama" page (1.6.0+, tiles with a name check) */
+  nameCheckId: z.string().min(1).optional(),
 });
 
 export const inquirySchema = z.object({
@@ -80,6 +83,8 @@ export const adminListSchema = z.object({
   agentId: z.string().optional(),
   /** "1": only PENDING orders held for manual handling (Transaction.heldAt set) */
   held: z.enum(['1']).optional(),
+  from: dayParam,
+  to: dayParam,
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(200).optional(),
 });
@@ -115,7 +120,11 @@ export async function getInquiry(agent: Agent, id: string) {
   return checkView(await getAgentCheck(agent.id, id));
 }
 
-export async function createTransaction(agent: Agent, input: z.infer<typeof createTransactionSchema>) {
+/**
+ * Place an order. With ``requireNameCheck`` (app 1.6.0+), a tile that has a name check refuses an
+ * order without ``nameCheckId``; older apps never show the name page, so they skip it.
+ */
+export async function createTransaction(agent: Agent, input: z.infer<typeof createTransactionSchema>, opts: { requireNameCheck?: boolean } = {}) {
   const existing = await prisma.transaction.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
   if (existing) {
     if (existing.agentId !== agent.id) throw conflict('Kunci transaksi sudah dipakai');
@@ -169,6 +178,12 @@ export async function createTransaction(agent: Agent, input: z.infer<typeof crea
     ? await prisma.package.findUnique({ where: { id: price.packageId }, select: { name: true, supplierSku: true } })
     : null;
   const productCode = bill ? bill.biller.payCode : pkg?.supplierSku ?? null;
+  const nameBiller = await nameCheckBillerFor(segment.id);
+  const nameCheck =
+    nameBiller && input.nameCheckId
+      ? await usableNameCheck(agent.id, input.nameCheckId, nameBiller.id, phoneNumber ?? customerId ?? '')
+      : null;
+  if (nameBiller && !nameCheck && opts.requireNameCheck) throw badRequest('Cek nama pemilik akun dulu sebelum membeli', 'NAME_CHECK_REQUIRED');
   const provider = providerFor(productCode ? { supplierSku: productCode } : null);
   const sellPrice = input.sellPrice ?? (await initialSellPrice(agent, segment.id, price.packageId ?? null, price.total));
   const commissionAmount = markup.parent ? await commissionFor(markup.parent.agentId, price.packageId) : 0;
@@ -194,9 +209,11 @@ export async function createTransaction(agent: Agent, input: z.infer<typeof crea
         provider: provider.name,
         fulfillmentMode: provider.mode,
         ...(bill ? { billCheckId: bill.id, supplierAdmin: bill.supplierAdmin } : {}),
+        ...(nameCheck ? { nameCheckId: nameCheck.id, customerName: nameCheck.status === 'READY' ? nameCheck.customerName : null } : {}),
       },
     });
     if (bill) await claimCheck(tx, bill.id);
+    if (nameCheck) await claimNameCheck(tx, nameCheck.id);
     await debitSaldo(tx, agent.id, price.total, 'PURCHASE', trx.id, `${segment.label} #${trx.trxNumber}`);
     // the agent typed a sell price on the confirm screen: remember it for this product
     if (input.sellPrice !== undefined && price.packageId) {
@@ -412,14 +429,6 @@ async function refundTransaction(id: string, refundReason: string | undefined, a
   return refunded;
 }
 
-/** YYYY-MM-DD bounds as Asia/Jakarta days (UTC+7), `to` inclusive. */
-function dayRange(from?: string, to?: string) {
-  const wib = (d: string) => new Date(`${d}T00:00:00+07:00`);
-  const gte = from ? wib(from) : undefined;
-  const lt = to ? new Date(wib(to).getTime() + 24 * 3600 * 1000) : undefined;
-  return { gte, lt };
-}
-
 export async function listForAgent(agentId: string, q: z.infer<typeof listSchema>) {
   const page = q.page ?? 1;
   const pageSize = q.pageSize ?? 25;
@@ -548,6 +557,7 @@ export async function adminList(q: z.infer<typeof adminListSchema>) {
     where.status = 'PENDING';
     where.heldAt = { not: null };
   }
+  if (q.from || q.to) where.createdAt = dayRange(q.from, q.to);
   if (q.search) {
     const n = Number(q.search);
     where.OR = [

@@ -1,4 +1,4 @@
-import { InquiryResult, parseBillMessage } from 'pulsa-juan-common';
+import { InquiryResult, normalizeIndonesianMobile, parseBillMessage, parseNameMessage } from 'pulsa-juan-common';
 import { z } from 'zod';
 
 import { BillCheck, Biller, Prisma } from '../../prisma/generated';
@@ -42,6 +42,7 @@ export const billerSchema = z.object({
     .trim()
     .regex(/^[A-Z0-9_]{2,40}$/, 'Kunci: huruf besar, angka, garis bawah'),
   name: z.string().trim().min(1).max(80),
+  kind: z.enum(['BILL', 'NAME']).default('BILL'),
   checkCode: z.string().trim().max(40).default(''),
   payCode: z.string().trim().max(40).default(''),
   ourFee: z.number().int().min(0).max(100_000).default(0),
@@ -58,9 +59,9 @@ export const billerSchema = z.object({
 
 export const checkInputSchema = z.object({ customerId: z.string().trim().min(1).max(40) });
 
-/** A biller the app can check and pay right now. */
+/** A biller the app can use right now: active, with a check code, a pay code when it is a BILL, and OtomaX configured. */
 export function billerUsable(b: Biller | null): b is Biller {
-  return !!b && b.isActive && !!b.checkCode && !!b.payCode && otomaxEnabled();
+  return !!b && b.isActive && !!b.checkCode && (b.kind === 'NAME' || !!b.payCode) && otomaxEnabled();
 }
 
 export async function listBillers() {
@@ -84,16 +85,28 @@ export async function updateBiller(adminId: string, id: string, input: z.infer<t
   if (input.key !== existing.key && (await prisma.biller.findUnique({ where: { key: input.key } }))) {
     throw conflict('Kunci biller sudah dipakai');
   }
-  if (input.isActive && (!input.checkCode || !input.payCode)) throw badRequest('Isi kode cek dan kode bayar sebelum mengaktifkan');
+  if (input.isActive && !input.checkCode) throw badRequest('Isi kode cek sebelum mengaktifkan');
+  if (input.isActive && input.kind === 'BILL' && !input.payCode) throw badRequest('Isi kode bayar sebelum mengaktifkan');
   const biller = await prisma.biller.update({ where: { id }, data: input });
   await audit(adminId, 'BILLER_UPDATE', 'Biller', id, input);
   return biller;
 }
 
-/** Records a check reply/report; only a PENDING check changes (a late duplicate report is a no-op). */
+/**
+ * Records a check reply/report; only a PENDING check changes (a late duplicate report is a no-op).
+ * A NAME check is READY once the holder's name is read; a BILL check once the bill amount is read.
+ */
 export async function applyCheckMessage(check: BillCheck & { biller: Biller }, message: string) {
-  const parsed = parseBillMessage(check.biller, message);
   const data: Prisma.BillCheckUpdateManyMutationInput = { rawMessage: message.slice(0, 1000) };
+  const expiresAt = new Date(Date.now() + check.biller.validityMinutes * 60_000);
+  if (check.biller.kind === 'NAME') {
+    const named = parseNameMessage(check.biller, message);
+    if (named.status === 'READY') Object.assign(data, { status: 'READY', customerName: named.customerName.slice(0, 120), expiresAt });
+    else if (named.status !== 'PENDING') data.status = named.status;
+    await prisma.billCheck.updateMany({ where: { id: check.id, status: 'PENDING' }, data });
+    return prisma.billCheck.findUniqueOrThrow({ where: { id: check.id }, include: { biller: true } });
+  }
+  const parsed = parseBillMessage(check.biller, message);
   if (parsed.status === 'READY') {
     Object.assign(data, {
       status: 'READY',
@@ -101,7 +114,7 @@ export async function applyCheckMessage(check: BillCheck & { biller: Biller }, m
       supplierAdmin: parsed.supplierAdmin,
       customerName: parsed.customerName?.slice(0, 120) ?? null,
       periode: parsed.periode?.slice(0, 80) ?? null,
-      expiresAt: new Date(Date.now() + check.biller.validityMinutes * 60_000),
+      expiresAt,
     });
   } else if (parsed.status !== 'PENDING') {
     data.status = parsed.status;
@@ -132,6 +145,15 @@ async function refreshExpiry<T extends BillCheck>(check: T): Promise<T> {
   return check;
 }
 
+/** Lookup dict from NAME check status to the line the app shows under "Cek nama". */
+const NAME_STATUS_MESSAGE: Record<string, string> = {
+  PENDING: 'Mengecek nama pemilik akun…',
+  NOT_PAYABLE: 'Nomor ini tidak terdaftar. Periksa lagi nomornya.',
+  FAILED: 'Nama belum bisa dicek saat ini.',
+  USED: 'Cek nama ini sudah dipakai, silakan cek ulang',
+  EXPIRED: 'Cek nama kedaluwarsa, silakan cek ulang',
+};
+
 const STATUS_MESSAGE: Record<string, string> = {
   PENDING: 'Mengecek tagihan…',
   NOT_PAYABLE: 'Tagihan sudah lunas atau belum ada tagihan',
@@ -160,6 +182,71 @@ export function checkView(check: BillCheck) {
     status: check.status,
     ...(result ? { ...result, result, expiresAt: check.expiresAt } : { message: STATUS_MESSAGE[check.status] }),
   };
+}
+
+/** What the agent app sees of a NAME check: the status, and the holder's name once READY. */
+export function nameCheckView(check: BillCheck) {
+  return {
+    checkId: check.id,
+    status: check.status,
+    customerId: check.customerId,
+    ...(check.status === 'READY' ? { customerName: check.customerName ?? '', expiresAt: check.expiresAt } : { message: NAME_STATUS_MESSAGE[check.status] }),
+  };
+}
+
+export const nameCheckInputSchema = z.object({
+  segmentId: z.string().min(1),
+  destination: z.string().trim().min(4).max(40),
+});
+
+/** The usable NAME biller set on a tile, or null when the tile has no name check (or it is switched off). */
+export async function nameCheckBillerFor(segmentId: string) {
+  const segment = await prisma.segment.findFirst({
+    where: { OR: [{ id: segmentId }, { slug: segmentId }] },
+    select: { nameCheckBiller: true },
+  });
+  const biller = segment?.nameCheckBiller ?? null;
+  return biller && biller.kind === 'NAME' && billerUsable(biller) ? biller : null;
+}
+
+/** Destination as the name check and the purchase send it to OtomaX: a phone number in 08… form, anything else trimmed. */
+export function nameCheckDestination(destination: string) {
+  const phone = normalizeIndonesianMobile(destination);
+  return /^08\d{7,13}$/.test(phone) ? phone : destination.trim();
+}
+
+/** Start (or reuse) the name check of the tile's NAME biller for ``destination``. */
+export async function startNameCheck(agentId: string, input: z.infer<typeof nameCheckInputSchema>) {
+  const biller = await nameCheckBillerFor(input.segmentId);
+  if (!biller) throw badRequest('Layanan ini tidak memakai cek nama', 'NAME_CHECK_OFF');
+  return nameCheckView(await startAgentCheck(agentId, biller, nameCheckDestination(input.destination)));
+}
+
+export async function getNameCheck(agentId: string, id: string) {
+  return nameCheckView(await getAgentCheck(agentId, id));
+}
+
+/**
+ * The NAME check an order on a name-checked tile relies on. It must belong to the agent, be for
+ * this tile's biller and the order's destination, and not be used or expired. "Tidak terdaftar"
+ * blocks the order; a PENDING or FAILED check (the agent chose "Lanjut tanpa cek nama") passes
+ * with no name.
+ */
+export async function usableNameCheck(agentId: string, checkId: string, billerId: string, destination: string) {
+  const found = await prisma.billCheck.findUnique({ where: { id: checkId } });
+  if (!found || found.agentId !== agentId || found.billerId !== billerId || found.customerId !== destination) {
+    throw badRequest('Cek nama tidak cocok dengan nomor tujuan, silakan cek ulang', 'NAME_CHECK_INVALID');
+  }
+  const check = await refreshExpiry(found);
+  if (check.status === 'NOT_PAYABLE') throw conflict(NAME_STATUS_MESSAGE.NOT_PAYABLE, 'NAME_NOT_REGISTERED');
+  if (check.status === 'USED' || check.status === 'EXPIRED') throw conflict(NAME_STATUS_MESSAGE[check.status], 'NAME_CHECK_STALE');
+  return check;
+}
+
+/** Mark a NAME check USED inside the purchase's DB transaction; a READY check is only usable once. */
+export async function claimNameCheck(tx: Prisma.TransactionClient, checkId: string) {
+  const res = await tx.billCheck.updateMany({ where: { id: checkId, status: { in: ['READY', 'PENDING', 'FAILED'] } }, data: { status: 'USED' } });
+  if (res.count === 0) throw conflict(NAME_STATUS_MESSAGE.USED, 'NAME_CHECK_STALE');
 }
 
 export async function startAgentCheck(agentId: string, biller: Biller, customerId: string) {

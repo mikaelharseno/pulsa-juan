@@ -14,6 +14,7 @@ import { prisma } from '../../prisma/client';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { randomNodeId } from '../lib/ids';
 import { audit } from './audit.service';
+import { billerUsable } from './bill.service';
 import { packagesForTree } from './package.service';
 import { packagesForAgent } from './pricing.service';
 import { PLUS_ENABLED } from './kyc.service';
@@ -32,6 +33,8 @@ export const segmentSchema = z.object({
   routeByOperator: z.boolean().optional(),
   /** with routeByOperator: open the operator tile on the chip of this kind */
   openKind: z.enum(PACKAGE_KINDS).nullable().optional(),
+  /** NAME biller whose check runs before each purchase on this tile; null removes it */
+  nameCheckBillerId: z.string().min(1).nullable().optional(),
 });
 
 export const reorderSchema = z.object({ ids: z.array(z.string()).min(1) });
@@ -70,9 +73,10 @@ export async function listSegmentsForAgent() {
 export async function treeForAgent(agent: Agent, segmentId: string) {
   const segment = await prisma.segment.findFirst({
     where: { OR: [{ id: segmentId }, { slug: segmentId }], isActive: true },
-    include: { publishedVersion: true },
+    include: { publishedVersion: true, nameCheckBiller: true },
   });
   if (!segment || !segment.publishedVersion) throw notFound('Layanan tidak ditemukan');
+  const nameBiller = segment.nameCheckBiller;
   const tree = segment.publishedVersion.tree as unknown as SegmentTree;
   const [packages, markup] = await Promise.all([packagesForAgent(tree, agent.id), resolveMarkup(agent.id)]);
   return {
@@ -83,6 +87,8 @@ export async function treeForAgent(agent: Agent, segmentId: string) {
       iconUrl: segment.iconUrl,
       maintenanceMessage: segment.maintenanceMessage,
       requiresVerification: PLUS_ENABLED && segment.requiresVerification,
+      // 1.6.0+: run this check on the "Cek nama" page ("Apakah ini benar?") before Konfirmasi
+      nameCheck: nameBiller && nameBiller.kind === 'NAME' && billerUsable(nameBiller) ? { label: nameBiller.name } : null,
     },
     treeVersion: segment.publishedVersion.version,
     treeVersionId: segment.publishedVersion.id,
@@ -106,7 +112,15 @@ export async function adminGetSegment(id: string) {
   return { ...seg, packages };
 }
 
+/** Refuse a "Cek nama sebelum beli" biller that doesn't exist or is a BILL biller. */
+async function assertNameCheckBiller(billerId: string | null | undefined) {
+  if (!billerId) return;
+  const biller = await prisma.biller.findUnique({ where: { id: billerId }, select: { kind: true } });
+  if (!biller || biller.kind !== 'NAME') throw badRequest('Pilih biller jenis "Cek nama"');
+}
+
 export async function createSegment(input: z.infer<typeof segmentSchema>) {
+  await assertNameCheckBiller(input.nameCheckBillerId);
   const exists = await prisma.segment.findUnique({ where: { slug: input.slug } });
   if (exists) throw conflict('Slug sudah dipakai');
   const max = await prisma.segment.aggregate({ _max: { sortOrder: true } });
@@ -121,6 +135,7 @@ export async function updateSegment(id: string, input: Partial<z.infer<typeof se
     const exists = await prisma.segment.findUnique({ where: { slug: input.slug } });
     if (exists && exists.id !== id) throw conflict('Slug sudah dipakai');
   }
+  await assertNameCheckBiller(input.nameCheckBillerId);
   return prisma.segment.update({ where: { id }, data: input, include: publishedInclude });
 }
 

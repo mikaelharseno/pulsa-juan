@@ -16,6 +16,15 @@ enum AdminRole {
   STAFF
 }
 
+/// Dashboard roles an admin can hold, several at once. SUPERADMIN passes every check.
+enum AdminPermission {
+  SUPERADMIN
+  TOPUP
+  FINANCE
+  PRODUCT
+  HARGA
+}
+
 enum AdminStatus {
   ACTIVE
   DISABLED
@@ -109,94 +118,96 @@ enum CommissionStatus {
 }
 
 model AdminUser {
-  id           String      @id @default(cuid())
-  email        String      @unique
+  id           String            @id @default(cuid())
+  email        String            @unique
   passwordHash String
   name         String
-  role         AdminRole   @default(ADMIN)
-  status       AdminStatus @default(ACTIVE)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  /// Legacy single role, no longer read; `roles` decides access.
+  role         AdminRole         @default(ADMIN)
+  roles        AdminPermission[] @default([])
+  status       AdminStatus       @default(ACTIVE)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
   auditLogs AdminAuditLog[]
 }
 
 model Agent {
-  id           String      @id @default(cuid())
-  name         String
-  phone        String      @unique
+  id                        String      @id @default(cuid())
+  name                      String
+  phone                     String      @unique
   /// Nomor Induk Kependudukan (16 digits)
-  nik          String?     @unique
-  email        String?     @unique
-  passwordHash String?
-  googleSub    String?     @unique
+  nik                       String?     @unique
+  email                     String?     @unique
+  passwordHash              String?
+  googleSub                 String?     @unique
   /// bcrypt hash of the 6-digit PIN (app login)
-  pinHash           String?
-  pinFailedAttempts Int       @default(0)
-  pinLockedUntil    DateTime?
+  pinHash                   String?
+  pinFailedAttempts         Int         @default(0)
+  pinLockedUntil            DateTime?
   /// time the 10th wrong PIN in a row locked the account; every sign-in is refused until an admin unlocks it
-  pinLockedAt       DateTime?
+  pinLockedAt               DateTime?
   /// id of the one signed-in device; the JWT carries it as `sid`, and a new sign-in replaces it
-  sessionId         String?
+  sessionId                 String?
   /// bcrypt hash of the last OTP sent to this phone (never plaintext)
   confirmationCode          String?
   confirmationCodeExpiresAt DateTime?
   confirmationCodePurpose   OtpPurpose?
-  confirmationCodeAttempts  Int       @default(0)
+  confirmationCodeAttempts  Int         @default(0)
   confirmationCodeSentAt    DateTime?
   phoneVerifiedAt           DateTime?
-  avatarUrl    String?
-  status       AgentStatus @default(ACTIVE)
+  avatarUrl                 String?
+  status                    AgentStatus @default(ACTIVE)
   /// cached balance; SaldoLedger is the audit trail
-  saldo        Decimal     @default(0) @db.Decimal(14, 2)
+  saldo                     Decimal     @default(0) @db.Decimal(14, 2)
   /// outstanding line-of-credit debt (OWNER confirms a top-up on credit)
-  hutang       Decimal     @default(0) @db.Decimal(14, 2)
+  hutang                    Decimal     @default(0) @db.Decimal(14, 2)
   /// rewards points — field only for now
-  poin         Int         @default(0)
+  poin                      Int         @default(0)
   /// referral "crown": referral code + key for MitraConnection / commissions; transferable by OWNER
-  commisionUniqueId String @unique
+  commisionUniqueId         String      @unique
   /// lifetime total claimed from commissions (tracker only)
-  saldoKomisi  Decimal     @default(0) @db.Decimal(14, 2)
+  saldoKomisi               Decimal     @default(0) @db.Decimal(14, 2)
   /// markup applied to mitra who register with this agent's code
-  referralMarkup Int       @default(0)
+  referralMarkup            Int         @default(0)
   /// the agent whose referral code this agent registered with (level-1 upline)
-  referrerAgentId String?
-  referrer        Agent?   @relation("referral", fields: [referrerAgentId], references: [id])
-  referrals       Agent[]  @relation("referral")
+  referrerAgentId           String?
+  referrer                  Agent?      @relation("referral", fields: [referrerAgentId], references: [id])
+  referrals                 Agent[]     @relation("referral")
   /// referrer's referralMarkup, frozen when this agent joined (= level-1 commission per transaction)
-  referrerMarkup  Int      @default(0)
+  referrerMarkup            Int         @default(0)
   /// set when the agent entered its inviter's code after sign-up (null = at sign-up or never)
-  referrerSetAt   DateTime?
+  referrerSetAt             DateTime?
   /// the agent's own profit per sale for the income recap: { default?: Rp, [segmentId]: Rp }
-  sellMargins     Json     @default("{}")
+  sellMargins               Json        @default("{}")
   /// identity check for "Plus" services (e-wallet top-ups); VERIFIED locks the NIK
-  kycStatus       KycStatus @default(NONE)
+  kycStatus                 KycStatus   @default(NONE)
   /// Daerah domisili (official codes from data/regions.json); GPS = picked from the phone's location
-  domicileProvinceCode String?
-  domicileRegencyCode  String?
-  domicileDistrictCode String?
-  domicileLat          Float?
-  domicileLng          Float?
-  domicileSource       String?
+  domicileProvinceCode      String?
+  domicileRegencyCode       String?
+  domicileDistrictCode      String?
+  domicileLat               Float?
+  domicileLng               Float?
+  domicileSource            String?
   /// set = whole saldo frozen by an admin: no purchases, transfers or commission claims
-  saldoFrozenAt     DateTime?
-  saldoFrozenReason String?
-  saldoFrozenById   String?
-  joinedAt     DateTime    @default(now())
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  saldoFrozenAt             DateTime?
+  saldoFrozenReason         String?
+  saldoFrozenById           String?
+  joinedAt                  DateTime    @default(now())
+  createdAt                 DateTime    @default(now())
+  updatedAt                 DateTime    @updatedAt
 
-  ledger       SaldoLedger[]
-  topUps       TopUpOrder[]
-  transactions Transaction[]
+  ledger               SaldoLedger[]
+  topUps               TopUpOrder[]
+  transactions         Transaction[]
   commissionsGenerated AgentMarkupCommision[] @relation("commissionSource")
-  billChecks   BillCheck[]
-  sellPrices   AgentSellPrice[]
-  packageOverrides AgentPackageOverride[]
-  kycSubmissions KycSubmission[]
-  livenessChallenges LivenessChallenge[]
-  transfersOut SaldoTransfer[] @relation("transferFrom")
-  transfersIn  SaldoTransfer[] @relation("transferTo")
+  billChecks           BillCheck[]
+  sellPrices           AgentSellPrice[]
+  packageOverrides     AgentPackageOverride[]
+  kycSubmissions       KycSubmission[]
+  livenessChallenges   LivenessChallenge[]
+  transfersOut         SaldoTransfer[]        @relation("transferFrom")
+  transfersIn          SaldoTransfer[]        @relation("transferTo")
 }
 
 enum TransferSource {
@@ -246,25 +257,25 @@ model SaldoTransfer {
 /// frames (private storage keys), what the phone read off the KTP, what the
 /// agent confirmed, and the admin's decision.
 model KycSubmission {
-  id            String    @id @default(cuid())
-  agentId       String
-  agent         Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  id           String            @id @default(cuid())
+  agentId      String
+  agent        Agent             @relation(fields: [agentId], references: [id], onDelete: Cascade)
   /// PENDING → VERIFIED | REJECTED
-  status        KycStatus @default(PENDING)
-  ktpKey        String
-  selfieKey     String
-  livenessId    String    @unique
-  liveness      LivenessChallenge @relation(fields: [livenessId], references: [id])
+  status       KycStatus         @default(PENDING)
+  ktpKey       String
+  selfieKey    String
+  livenessId   String            @unique
+  liveness     LivenessChallenge @relation(fields: [livenessId], references: [id])
   /// read on the phone (ML Kit) — kept next to what the agent confirmed
-  ocrNik        String?
-  ocrName       String?
-  ocrText       String?
-  nik           String
-  name          String
-  reviewedById  String?
-  reviewedAt    DateTime?
-  rejectReason  String?
-  createdAt     DateTime  @default(now())
+  ocrNik       String?
+  ocrName      String?
+  ocrText      String?
+  nik          String
+  name         String
+  reviewedById String?
+  reviewedAt   DateTime?
+  rejectReason String?
+  createdAt    DateTime          @default(now())
 
   @@index([status, createdAt])
   @@index([agentId, createdAt])
@@ -274,20 +285,20 @@ model KycSubmission {
 /// in that order and sends a frame per colour; the server checks the face area
 /// shifted toward each colour (a photo or replayed video does not).
 model LivenessChallenge {
-  id          String    @id @default(cuid())
-  agentId     String
-  agent       Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  id        String    @id @default(cuid())
+  agentId   String
+  agent     Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
   /// e.g. ["blue","red","yellow","red"] — the phone also shoots a white baseline first
-  colors      Json
-  expiresAt   DateTime
+  colors    Json
+  expiresAt DateTime
   /// private storage keys: [baseline, ...one per colour]
-  frameKeys   Json?
-  metrics     Json?
-  passed      Boolean?
-  checkedAt   DateTime?
-  createdAt   DateTime  @default(now())
+  frameKeys Json?
+  metrics   Json?
+  passed    Boolean?
+  checkedAt DateTime?
+  createdAt DateTime  @default(now())
 
-  submission  KycSubmission?
+  submission KycSubmission?
 
   @@index([agentId, createdAt])
 }
@@ -326,12 +337,12 @@ model AgentPackageOverride {
 /// OTP for a phone that has no Agent yet (registration). Existing agents keep
 /// theirs on Agent.confirmationCode*.
 model PhoneVerification {
-  phone       String     @id
-  codeHash    String
-  purpose     OtpPurpose
-  expiresAt   DateTime
-  attempts    Int        @default(0)
-  sentAt      DateTime   @default(now())
+  phone     String     @id
+  codeHash  String
+  purpose   OtpPurpose
+  expiresAt DateTime
+  attempts  Int        @default(0)
+  sentAt    DateTime   @default(now())
 }
 
 model AgentMarkupCommision {
@@ -398,27 +409,30 @@ model TopUpOrder {
 }
 
 model Segment {
-  id                 String    @id @default(cuid())
-  slug               String    @unique
-  label              String
-  iconUrl            String?
-  groupLabel         String?
-  badge              String?
-  sortOrder          Int       @default(0)
-  isActive           Boolean   @default(true)
+  id                   String              @id @default(cuid())
+  slug                 String              @unique
+  label                String
+  iconUrl              String?
+  groupLabel           String?
+  badge                String?
+  sortOrder            Int                 @default(0)
+  isActive             Boolean             @default(true)
   /// "Plus": only agents with a verified identity may buy (cash-like products such as e-wallet top-ups)
-  requiresVerification Boolean @default(false)
+  requiresVerification Boolean             @default(false)
   /// "Pulsa" tile: ask the phone number, then continue in that operator's paket-<operator> tile
-  routeByOperator    Boolean   @default(false)
+  routeByOperator      Boolean             @default(false)
   /// with routeByOperator: open the operator tile on the category of this kind (SMS tile → SMS)
-  openKind           PackageKind?
-  maintenanceMessage String?
-  draftTree          Json?
-  draftUpdatedAt     DateTime?
-  publishedVersionId String?   @unique
-  publishedVersion   SegmentTreeVersion? @relation("published", fields: [publishedVersionId], references: [id])
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  openKind             PackageKind?
+  /// NAME biller whose check runs before every purchase on this tile (the app's "Cek nama" page)
+  nameCheckBillerId    String?
+  nameCheckBiller      Biller?             @relation("SegmentNameCheck", fields: [nameCheckBillerId], references: [id], onDelete: SetNull)
+  maintenanceMessage   String?
+  draftTree            Json?
+  draftUpdatedAt       DateTime?
+  publishedVersionId   String?             @unique
+  publishedVersion     SegmentTreeVersion? @relation("published", fields: [publishedVersionId], references: [id])
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
 
   versions     SegmentTreeVersion[] @relation("versions")
   transactions Transaction[]
@@ -441,8 +455,8 @@ model SegmentTreeVersion {
 }
 
 model Package {
-  id           String    @id @default(cuid())
-  code         String    @unique
+  id           String       @id @default(cuid())
+  code         String       @unique
   name         String
   description  String?
   category     String
@@ -450,27 +464,27 @@ model Package {
   /// debited from the agent's saldo
   hargaAgen    Int
   /// supplier cost, admin-only
-  hargaBeli    Int       @default(0)
+  hargaBeli    Int          @default(0)
   /// default referral commission (Rp) paid to the buyer's upline for each order of this package;
   /// new packages (dashboard, CSV, Product Updater) start at Rp 25
-  commission   Int       @default(25)
+  commission   Int          @default(25)
   imageUrl     String?
   /// "OtomaX" = managed by the Product Updater (may be deactivated when missing from a sheet)
   supplierName String?
   /// OtomaX product code; set = fulfilled automatically via OtomaX when it is configured
   supplierSku  String?
   /// no longer used (meeting 26 Nov 2026: the Product Updater file sets every default price)
-  priceLocked  Boolean   @default(false)
+  priceLocked  Boolean      @default(false)
   /// JENIS from the Product Updater file; the category's chip carries it in the tile tree
   kind         PackageKind?
-  isActive     Boolean   @default(true)
+  isActive     Boolean      @default(true)
   /// time the product was archived (gone from the supplier's list but has orders); hidden everywhere and not buyable
   archivedAt   DateTime?
-  sortOrder    Int       @default(0)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  sortOrder    Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
-  transactions Transaction[]
+  transactions    Transaction[]
   agentSellPrices AgentSellPrice[]
   agentOverrides  AgentPackageOverride[]
 
@@ -485,61 +499,65 @@ model ProviderPrefix {
 }
 
 model Transaction {
-  id             String            @id @default(cuid())
-  trxNumber      Int               @unique @default(autoincrement())
-  agentId        String
-  agent          Agent             @relation(fields: [agentId], references: [id])
-  segmentId      String
-  segment        Segment           @relation(fields: [segmentId], references: [id])
-  segmentLabel   String
-  treeVersionId  String
-  treeVersion    SegmentTreeVersion @relation(fields: [treeVersionId], references: [id])
-  packageId      String?
-  package        Package?          @relation(fields: [packageId], references: [id])
+  id              String             @id @default(cuid())
+  trxNumber       Int                @unique @default(autoincrement())
+  agentId         String
+  agent           Agent              @relation(fields: [agentId], references: [id])
+  segmentId       String
+  segment         Segment            @relation(fields: [segmentId], references: [id])
+  segmentLabel    String
+  treeVersionId   String
+  treeVersion     SegmentTreeVersion @relation(fields: [treeVersionId], references: [id])
+  packageId       String?
+  package         Package?           @relation(fields: [packageId], references: [id])
   /// FlowStep[] as walked server-side
-  steps          Json
+  steps           Json
   /// ConfirmationRow[] frozen at purchase time
-  summary        Json
-  phoneNumber    String?
-  customerId     String?
-  amountBase     Int
-  adminFee       Int               @default(0)
-  markupTotal    Int               @default(0)
-  total          Int
+  summary         Json
+  phoneNumber     String?
+  customerId      String?
+  /// account holder name from the NAME check the agent confirmed before buying
+  customerName    String?
+  /// the NAME BillCheck behind customerName (no FK: BillCheck already links bill payments)
+  nameCheckId     String?            @unique
+  amountBase      Int
+  adminFee        Int                @default(0)
+  markupTotal     Int                @default(0)
+  total           Int
   /// what the agent charges its customer (total + the agent's margin); editable by the agent
-  sellPrice      Int?
-  status         TransactionStatus @default(PENDING)
-  fulfillmentMode FulfillmentMode  @default(MANUAL)
+  sellPrice       Int?
+  status          TransactionStatus  @default(PENDING)
+  fulfillmentMode FulfillmentMode    @default(MANUAL)
   /// fulfilment provider name, e.g. "manual" / "otomax"
-  provider       String?
+  provider        String?
   /// supplier-side reference (Otomax trx id etc.)
-  supplierRef    String?
+  supplierRef     String?
   /// last raw reply/report text from the supplier (OtomaX)
   supplierMessage String?
   /// set once the "order stuck PENDING" Telegram alert went out
-  stuckAlertedAt DateTime?
+  stuckAlertedAt  DateTime?
   /// time the order was first held for manual handling (supply-side GAGAL or not sent); saldo not refunded
-  heldAt         DateTime?
+  heldAt          DateTime?
   /// supplier text or send error that caused the latest hold (admin-only)
-  heldReason     String?
+  heldReason      String?
   /// OtomaX send attempt; a resend uses refID "<trxNumber>R<attempt>"
-  supplierAttempt Int              @default(1)
+  supplierAttempt Int                @default(1)
   /// bill payment: the check that priced this order (amountBase = its bill)
-  billCheckId    String?           @unique
-  billCheck      BillCheck?        @relation(fields: [billCheckId], references: [id])
+  billCheckId     String?            @unique
+  billCheck       BillCheck?         @relation(fields: [billCheckId], references: [id])
   /// bill payment: supplier admin fee inside adminFee (the rest is Biller.ourFee)
-  supplierAdmin  Int               @default(0)
-  serialNumber   String?
-  failReason     String?
-  refundReason   String?
-  refundedAt     DateTime?
-  idempotencyKey String            @unique
+  supplierAdmin   Int                @default(0)
+  serialNumber    String?
+  failReason      String?
+  refundReason    String?
+  refundedAt      DateTime?
+  idempotencyKey  String             @unique
   /// public link key for the customer's PDF bon (/bon/:token); made on first use
-  invoiceToken   String?           @unique
-  processedById  String?
-  processedAt    DateTime?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  invoiceToken    String?            @unique
+  processedById   String?
+  processedAt     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
   commissions AgentMarkupCommision[]
 
@@ -550,41 +568,41 @@ model Transaction {
 }
 
 model StoreConfig {
-  id                String   @id @default("singleton")
-  appName           String   @default("Murah Kuota")
+  id                   String   @id @default("singleton")
+  appName              String   @default("Murah Kuota")
   /// CS Komplain (general): order problems
-  csWhatsapp        String   @default("")
+  csWhatsapp           String   @default("")
   /// CS Finance: saldo top-up confirmations (empty = csWhatsapp)
-  csFinanceWhatsapp String   @default("")
-  csTelegram        String   @default("")
-  topUpMin          Int      @default(10000)
-  topUpMax          Int      @default(5000000)
-  topUpExpiryHours  Int      @default(24)
-  briAccountNumber  String   @default("")
-  briAccountName    String   @default("")
-  bcaAccountNumber  String   @default("")
-  bcaAccountName    String   @default("")
-  mandiriAccountNumber String @default("")
-  mandiriAccountName   String @default("")
+  csFinanceWhatsapp    String   @default("")
+  csTelegram           String   @default("")
+  topUpMin             Int      @default(10000)
+  topUpMax             Int      @default(5000000)
+  topUpExpiryHours     Int      @default(24)
+  briAccountNumber     String   @default("")
+  briAccountName       String   @default("")
+  bcaAccountNumber     String   @default("")
+  bcaAccountName       String   @default("")
+  mandiriAccountNumber String   @default("")
+  mandiriAccountName   String   @default("")
   /// ordered [{imageUrl, linkUrl?}] — one carousel for the whole app
-  banners           Json     @default("[]")
+  banners              Json     @default("[]")
   /// unused since 19 Nov 2026 (commission is per product now); kept, not migrated away
-  maxReferralMarkup Int      @default(2000)
+  maxReferralMarkup    Int      @default(2000)
   /// oldest app version (x.y.z) allowed to use the API; "" = no forced update
-  minAppVersion     String   @default("")
+  minAppVersion        String   @default("")
   /// where the forced-update dialog sends agents
-  appDownloadUrl    String   @default("https://pulsa-juan-landing.mikaelharseno.workers.dev/download/pulsa-juan.apk")
+  appDownloadUrl       String   @default("https://pulsa-juan-landing.mikaelharseno.workers.dev/download/pulsa-juan.apk")
   /// true = every purchase needs the agent's PIN (turn on once agents run an app that asks for it)
-  requirePurchasePin Boolean @default(false)
+  requirePurchasePin   Boolean  @default(false)
   /// largest top-up amount that can be paid by QRIS
-  qrisMaxAmount      Int     @default(400000)
+  qrisMaxAmount        Int      @default(400000)
   /// live check: minimum shift of the face area's colour toward each flash (chromaticity, 0–1)
-  livenessMinShift   Float   @default(0.012)
+  livenessMinShift     Float    @default(0.012)
   /// Product Updater default margin: agent price = roundUp(cost + fixed + cost * percent / 100, roundTo)
-  productMarginFixed   Int   @default(0)
-  productMarginPercent Float @default(0)
-  productPriceRoundTo  Int   @default(100)
-  updatedAt         DateTime @updatedAt
+  productMarginFixed   Int      @default(0)
+  productMarginPercent Float    @default(0)
+  productPriceRoundTo  Int      @default(100)
+  updatedAt            DateTime @updatedAt
 }
 
 /// A static QRIS image admins upload; a QRIS top-up goes to the code with the
@@ -632,14 +650,22 @@ model AdminAuditLog {
 /// A postpaid biller (PLN pascabayar, Telkom, …) paid through OtomaX: check code
 /// → bill details, pay code → payment. `key` is what BillInquiry.product names.
 /// The reply patterns are regexes with one capture group (empty = built-in default).
+/// What a Biller check is for: BILL reads a bill to pay (PLN, Telkom, BPJS); NAME reads the
+/// account holder's name before an e-wallet top-up (CEKDANA, CEKGOPAY, CEKSHOOPE).
+enum BillerKind {
+  BILL
+  NAME
+}
+
 model Biller {
-  id              String   @id @default(cuid())
-  key             String   @unique
+  id              String     @id @default(cuid())
+  key             String     @unique
   name            String
-  checkCode       String   @default("")
-  payCode         String   @default("")
+  kind            BillerKind @default(BILL)
+  checkCode       String     @default("")
+  payCode         String     @default("")
   /// our fee on top of the supplier admin fee (Rp)
-  ourFee          Int      @default(0)
+  ourFee          Int        @default(0)
   nameRe          String?
   amountRe        String?
   adminRe         String?
@@ -648,12 +674,13 @@ model Biller {
   notPayableRe    String?
   failRe          String?
   /// a READY check can be paid for this long
-  validityMinutes Int      @default(30)
-  isActive        Boolean  @default(false)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  validityMinutes Int        @default(30)
+  isActive        Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
 
-  checks BillCheck[]
+  checks            BillCheck[]
+  nameCheckSegments Segment[]   @relation("SegmentNameCheck")
 }
 
 /// One bill check (OtomaX refID = OTOMAX_CHECK_REF_PREFIX + number). Paying uses

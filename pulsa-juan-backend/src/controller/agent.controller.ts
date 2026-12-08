@@ -34,6 +34,7 @@ import * as regions from '../service/region.service';
 import * as sell from '../service/sellPrice.service';
 import { getConfig, MANDIRI_APP_VERSION, publicConfig } from '../service/config.service';
 import { appAtLeast } from '../lib/appVersion';
+import * as bills from '../service/bill.service';
 import { otpRequestSchema, otpVerifySchema, requestOtp, verifyOtp } from '../service/otp/otp.service';
 import { getPrefixEntries } from '../service/prefix.service';
 import { listLedger } from '../service/saldo.service';
@@ -148,6 +149,14 @@ export const getInquiry = asyncHandler(async (req: Request, res: Response) => {
   res.json(toPlain(await trx.getInquiry(req.agent!, req.params.id)));
 });
 
+export const postNameCheck = asyncHandler(async (req: Request, res: Response) => {
+  res.json(toPlain(await bills.startNameCheck(req.agent!.id, parse(bills.nameCheckInputSchema, req.body))));
+});
+
+export const getNameCheck = asyncHandler(async (req: Request, res: Response) => {
+  res.json(toPlain(await bills.getNameCheck(req.agent!.id, req.params.id)));
+});
+
 export const postTopUp = asyncHandler(async (req: Request, res: Response) => {
   const { amount } = parse(topup.createTopUpSchema, req.body);
   res.status(201).json(toPlain(await topup.createTopUp(req.agent!, amount)));
@@ -163,17 +172,17 @@ export const postTopUpClaim = asyncHandler(async (req: Request, res: Response) =
 });
 
 export const getTopUps = asyncHandler(async (req: Request, res: Response) => {
-  res.json({ topUps: toPlain(await topup.listTopUps(req.agent!.id)) });
+  res.json({ topUps: toPlain(await topup.listTopUps(req.agent!.id, parse(topup.agentTopUpListSchema, req.query))) });
 });
 
 export const getTopUp = asyncHandler(async (req: Request, res: Response) => {
-  const order = (await topup.listTopUps(req.agent!.id)).find((t) => t.id === req.params.id);
+  const order = await topup.getTopUpForAgent(req.agent!.id, req.params.id);
   if (!order) throw badRequest('Top up tidak ditemukan');
   res.json(toPlain(await topup.withBankDetails(order)));
 });
 
 export const postTransaction = asyncHandler(async (req: Request, res: Response) => {
-  const result = await trx.createTransaction(req.agent!, parse(trx.createTransactionSchema, req.body));
+  const result = await trx.createTransaction(req.agent!, parse(trx.createTransactionSchema, req.body), { requireNameCheck: appAtLeast(req, '1.6.0') });
   res.status(result.reused ? 200 : 201).json({ ...result, transaction: trx.forAgent(result.transaction) });
 });
 

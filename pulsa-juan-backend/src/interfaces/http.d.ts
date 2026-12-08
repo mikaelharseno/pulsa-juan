@@ -1,11 +1,19 @@
-import { AdminRole } from '../../prisma/generated';
+import { AdminPermission } from '../../prisma/generated';
 import type { AgentRow } from '../service/agentAuth.service';
 
+/** Claims inside an admin JWT. Tokens from before multi-role admins also carry a ``role``, which is ignored. */
 export interface AdminClaims {
   kind: 'admin';
   adminId: string;
   email: string;
-  role: AdminRole;
+}
+
+/** The signed-in admin as loaded from the database on each request. */
+export interface AdminSession {
+  adminId: string;
+  email: string;
+  name: string;
+  roles: AdminPermission[];
 }
 
 export interface AgentClaims {
@@ -18,7 +26,7 @@ export interface AgentClaims {
 declare global {
   namespace Express {
     interface Request {
-      admin?: AdminClaims;
+      admin?: AdminSession;
       agent?: AgentRow;
       rawBody?: Buffer;
     }

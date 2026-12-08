@@ -33,6 +33,8 @@ router.get('/home', c.getHome);
 router.get('/segments/:id/tree', c.getSegmentTree);
 router.post('/inquiries', c.postInquiry);
 router.get('/inquiries/:id', c.getInquiry);
+router.post('/name-checks', c.postNameCheck);
+router.get('/name-checks/:id', c.getNameCheck);
 
 router.post('/topups', c.postTopUp);
 router.get('/topups', c.getTopUps);

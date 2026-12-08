@@ -14,13 +14,19 @@ const SEED_ICON_BY_SLUG: Record<string, string> = {
   'token-pln': 'token-pln',
   'pln-pascabayar': 'pln-pascabayar',
   telkom: 'internet',
+  'bpjs-kesehatan': 'bpjs',
   gopay: 'gopay',
   'mobile-legends': 'mobile-legends',
 };
 
-const SEED_BILLERS = [
+const SEED_BILLERS: { key: string; name: string; kind?: 'BILL' | 'NAME'; checkCode?: string; payCode?: string }[] = [
   { key: 'PLN_POSTPAID', name: 'PLN Pascabayar' },
   { key: 'TELKOM', name: 'Telkom / IndiHome' },
+  { key: 'BPJS_KES', name: 'BPJS Kesehatan', checkCode: 'CEKBPJSKES', payCode: 'BYRBPJSKES' },
+  // e-wallet name checks before a top-up (OtomaX codes from Produk-20261207; "SHOOPE" is OtomaX's spelling)
+  { key: 'DANA_NAME', name: 'Cek nama DANA', kind: 'NAME', checkCode: 'CEKDANA' },
+  { key: 'GOPAY_NAME', name: 'Cek nama GoPay', kind: 'NAME', checkCode: 'CEKGOPAY' },
+  { key: 'SHOPEEPAY_NAME', name: 'Cek nama ShopeePay', kind: 'NAME', checkCode: 'CEKSHOOPE' },
 ];
 
 // Idempotent: safe to re-run. Never overwrites an existing published tree.
@@ -30,7 +36,7 @@ export async function seed() {
   await prisma.adminUser.upsert({
     where: { email },
     update: {},
-    create: { email, name: 'Owner', role: 'OWNER', passwordHash: await bcrypt.hash(password, 10) },
+    create: { email, name: 'Owner', role: 'OWNER', roles: ['SUPERADMIN'], passwordHash: await bcrypt.hash(password, 10) },
   });
 
   await prisma.storeConfig.upsert({
@@ -107,12 +113,12 @@ async function seedSegments(segments: typeof SEED_SEGMENTS) {
 
 /**
  * Production-safe subset for the bill-payment rollout (`npm run seed:bills:prod`):
- * the two billers and the bill tiles, created only if missing. Unlike the full seed it
+ * the billers (bills and e-wallet name checks) and the bill tiles, created only if missing. Unlike the full seed it
  * never recreates demo packages/prefixes/tiles that were removed on production.
  */
 export async function seedBillPayments() {
   await seedBillers();
-  await seedSegments(SEED_SEGMENTS.filter((s) => s.slug === 'pln-pascabayar' || s.slug === 'telkom'));
+  await seedSegments(SEED_SEGMENTS.filter((s) => ['pln-pascabayar', 'telkom', 'bpjs-kesehatan'].includes(s.slug)));
 }
 
 /**

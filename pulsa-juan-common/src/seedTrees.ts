@@ -188,6 +188,39 @@ export const SEED_SEGMENTS: SeedSegment[] = [
     },
   },
   {
+    slug: 'bpjs-kesehatan',
+    label: 'BPJS Kesehatan',
+    groupLabel: 'Tagihan',
+    sortOrder: 6,
+    isActive: false, // turn on once a real CEKBPJSKES reply confirms the BPJS_KES patterns
+    tree: {
+      schemaVersion: 1,
+      rootId: 'idpel',
+      nodes: {
+        idpel: {
+          id: 'idpel',
+          type: 'CustomerIdInput',
+          title: 'BPJS Kesehatan',
+          fields: [
+            {
+              key: 'customerId',
+              label: 'No. VA / No. Peserta',
+              placeholder: 'contoh 8888801234567890',
+              helpText: 'Nomor Virtual Account keluarga (16 digit) atau nomor kartu peserta (13 digit)',
+              regex: '^[0-9]{11,16}$',
+              minLength: 11,
+              maxLength: 16,
+              keyboard: 'numeric',
+              required: true,
+            },
+          ],
+          nextId: 'inquiry',
+        },
+        inquiry: { id: 'inquiry', type: 'BillInquiry', title: 'Tagihan BPJS Kesehatan', product: 'BPJS_KES', adminFee: 2500, nextId: null },
+      },
+    },
+  },
+  {
     slug: 'gopay',
     label: 'Gopay',
     groupLabel: 'E-Wallet',

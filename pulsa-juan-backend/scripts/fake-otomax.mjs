@@ -5,6 +5,8 @@
 // HOLD_FIRST=1 answers every first send "GAGAL karena timeout" (the backend holds
 // the order); a resend from the dashboard (refID "<n>R<attempt>") then goes through.
 //
+// Name checks: CEKDANA / CEKGOPAY / CEKSHOOPE answer like the real center (holder name in the SN;
+// a number ending in 9 is not registered, 8 fails).
 // Bills: CEK* products are bill checks, BYR* products pay them (sample wording
 // from pulsa-juan-common SAMPLE_BILL_REPLIES). A customer id ending in 0 has no
 // bill ("sudah lunas"), one ending in 9 is unknown. BILL_MODE=sync answers a check
@@ -37,6 +39,15 @@ function billReply(product, dest) {
   return `${product}.${dest} a/n PELANGGAN ${dest.slice(-4)}; Periode: OKT 2026; Tagihan: Rp ${rp(bill)}; Admin: Rp ${rp(admin)}; Total Bayar: Rp ${rp(bill + admin)}`;
 }
 
+/** E-wallet name check reply in the real CEKDANA wording: a number ending in 9 is not registered, 8 fails. */
+function nameReply(product, dest) {
+  const prefix = product === 'CEKDANA' ? 'DNID' : product === 'CEKGOPAY' ? 'GPID' : 'SPID';
+  const saldo = 'Saldo 271,810-0=271,810 @08/12 19:34:46 * TRX Normal';
+  if (dest.endsWith('8')) return `#${Date.now() % 1e6} ${product}.${dest} GAGAL. . ${saldo}`;
+  const holder = dest.endsWith('9') ? dest : `PEMILIK ${dest.slice(-4)}XXX S.KXXX`;
+  return `#${Date.now() % 1e6} ${product}.${dest} SUKSES. SN/Ref: ${prefix} ${holder}/${dest}. ${saldo}`;
+}
+
 async function report(refID, message) {
   const url = new URL(REPORT_URL);
   url.searchParams.set('refid', refID);
@@ -56,7 +67,8 @@ http
     if (HOLD_FIRST && !q.product?.startsWith('CEK') && /^\d+$/.test(q.refID ?? '')) return res.end(`${tag} GAGAL karena timeout. Saldo 1.000.000`);
     const pending = `${tag} akan diproses @${new Date().toLocaleTimeString('id-ID')}`;
     if (q.product?.startsWith('CEK')) {
-      const bill = `R#${q.refID} ${billReply(q.product, q.dest ?? '')}`;
+      const isName = ['CEKDANA', 'CEKGOPAY', 'CEKSHOOPE'].includes(q.product);
+      const bill = isName ? nameReply(q.product, q.dest ?? '') : `R#${q.refID} ${billReply(q.product, q.dest ?? '')}`;
       if (BILL_MODE === 'sync') return res.end(bill);
       res.end(pending);
       return setTimeout(() => report(q.refID, bill), Math.min(DELAY_MS, 2000));

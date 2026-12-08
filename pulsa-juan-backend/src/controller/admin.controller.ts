@@ -3,8 +3,11 @@ import { UploadedFile } from 'express-fileupload';
 import { z } from 'zod';
 
 import { asyncHandler, badRequest } from '../lib/errors';
+import { dayParam } from '../lib/dayRange';
 import { toPlain } from '../lib/serialize';
 import { parse } from '../lib/validate';
+import { hasRole } from '../middleware/authenticateAdmin';
+import * as admins from '../service/adminAuth.service';
 import { loginAdmin } from '../service/adminAuth.service';
 import * as kyc from '../service/kyc.service';
 import * as qris from '../service/qris.service';
@@ -51,7 +54,19 @@ export const postLogin = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const getMe = asyncHandler(async (req: Request, res: Response) => {
-  res.json({ admin: req.admin });
+  const a = req.admin!;
+  res.json({ admin: { id: a.adminId, email: a.email, name: a.name, roles: a.roles } });
+});
+
+// ---- Kelola Admin ----
+export const getAdmins = asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ admins: await admins.listAdmins() });
+});
+export const postAdmin = asyncHandler(async (req: Request, res: Response) => {
+  res.status(201).json(await admins.createAdmin(req.admin!.adminId, parse(admins.adminCreateSchema, req.body)));
+});
+export const putAdmin = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await admins.updateAdmin(req.admin!.adminId, req.params.id, parse(admins.adminUpdateSchema, req.body)));
 });
 
 // ---- top ups ----
@@ -61,6 +76,8 @@ export const getTopUps = asyncHandler(async (req: Request, res: Response) => {
       status: z.string().optional(),
       search: z.string().optional(),
       agentId: z.string().optional(),
+      from: dayParam,
+      to: dayParam,
       page: z.coerce.number().int().min(1).optional(),
       pageSize: z.coerce.number().int().min(1).max(200).optional(),
     }),
@@ -74,7 +91,7 @@ export const putTopUp = asyncHandler(async (req: Request, res: Response) => {
   let proofImageUrl: string | null = null;
   const proof = singleFile(req, 'proof');
   if (proof) proofImageUrl = (await uploadImage('topup-proof', proof, { allowedMime: PROOF_MIME, maxBytes: PROOF_MAX })).url;
-  res.json(toPlain(await topup.adminUpdateTopUp({ adminId: req.admin!.adminId, role: req.admin!.role }, req.params.id, { ...input, proofImageUrl })));
+  res.json(toPlain(await topup.adminUpdateTopUp({ adminId: req.admin!.adminId, roles: req.admin!.roles }, req.params.id, { ...input, proofImageUrl })));
 });
 
 export const postHutangPayment = asyncHandler(async (req: Request, res: Response) => {
@@ -207,7 +224,7 @@ export const getPackages = asyncHandler(async (req: Request, res: Response) => {
   res.json({ packages: await pkg.listPackages({ category: req.query.category as string, q: req.query.q as string }) });
 });
 export const getPricing = asyncHandler(async (req: Request, res: Response) => {
-  res.json(await pricing.listPricing(parse(pricing.pricingQuerySchema, req.query), req.admin!.role));
+  res.json(await pricing.listPricing(parse(pricing.pricingQuerySchema, req.query), hasRole(req.admin, 'HARGA', 'PRODUCT')));
 });
 export const putPricing = asyncHandler(async (req: Request, res: Response) => {
   res.json(await pricing.updatePricing(req.admin!.adminId, parse(pricing.pricingUpdateSchema, req.body)));
@@ -249,7 +266,7 @@ export const getConfigHandler = asyncHandler(async (_req: Request, res: Response
   res.json(await getConfig());
 });
 export const putConfigHandler = asyncHandler(async (req: Request, res: Response) => {
-  res.json(await updateConfig(parse(configUpdateSchema, req.body), req.admin!.role));
+  res.json(await updateConfig(parse(configUpdateSchema, req.body), hasRole(req.admin)));
 });
 export const postUpload = asyncHandler(async (req: Request, res: Response) => {
   const file = singleFile(req, 'file');

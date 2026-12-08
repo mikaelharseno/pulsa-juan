@@ -67,7 +67,7 @@ describe('Harga Agen', () => {
 });
 
 describe('admin pricing sheet', () => {
-  it('lists defaults and one agent\'s overrides, mass-updates, and keeps STAFF read-only', async () => {
+  it('lists defaults and one agent\'s overrides, mass-updates, and refuses an admin without HARGA', async () => {
     const admin = await adminToken();
     const agent = await registerAgent('Lembar');
     const all = await request(app).get('/api/admin/pricing').set(auth(admin)).query({ q: 'XL' });
@@ -96,7 +96,7 @@ describe('admin pricing sheet', () => {
     expect((await prisma.package.findUniqueOrThrow({ where: { code: 'NEW_KOMISI_1' } })).commission).toBe(25);
 
     const staff = await adminToken('STAFF');
-    expect((await request(app).get('/api/admin/pricing').set(auth(staff))).status).toBe(200);
+    expect((await request(app).get('/api/admin/pricing').set(auth(staff))).status).toBe(403);
     expect((await request(app).put('/api/admin/pricing').set(auth(staff)).send({ field: 'commission', rows: [{ packageId: ids[0], value: 1 }] })).status).toBe(403);
   });
 });

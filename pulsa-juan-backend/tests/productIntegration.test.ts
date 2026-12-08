@@ -70,9 +70,10 @@ describe('tileKeyFor', () => {
 });
 
 describe('GET /api/admin/integrations/products', () => {
-  it('needs an admin token; STAFF may read', async () => {
+  it('needs an admin token with PRODUCT; an admin without it gets 403', async () => {
     expect((await request(app).get('/api/admin/integrations/products')).status).toBe(401);
-    await status(await adminToken('STAFF'));
+    await status(await adminToken(['PRODUCT']));
+    expect((await request(app).get('/api/admin/integrations/products').set(auth(await adminToken('STAFF')))).status).toBe(403);
   });
 
   it('OtomaX not configured: products with a code stay manual, with the reason', async () => {

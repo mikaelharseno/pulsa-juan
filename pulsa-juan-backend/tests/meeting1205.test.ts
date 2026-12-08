@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken';
 
 import { adminToken, app, auth, giveSaldo, nextPhone, otpTicket, prisma, registerAgent, request, resetDb, TEST_PIN } from './helpers';
 
-// Meeting 5 Dec 2026: OWNER-only settings and prices, Butuh Ditagih, sign-in by phone status,
+// Meeting 5 Dec 2026 (roles updated 7 Dec): SUPERADMIN-only settings, HARGA prices, Butuh Ditagih, sign-in by phone status,
 // one phone per account, the PIN lockout, transfer notes in the ledger.
 
 beforeAll(async () => {
@@ -16,36 +16,35 @@ const pinLogin = (phone: string, pin: string) => request(app).post('/api/agent/a
 let idem = 0;
 const nextIdem = () => `m1205-${++idem}-${Date.now()}`;
 
-describe('OWNER-only settings and prices', () => {
-  it('an ADMIN cannot change bank accounts, the QRIS max or QRIS codes, but can change CS numbers', async () => {
+describe('SUPERADMIN-only settings; HARGA prices', () => {
+  it('an admin without SUPERADMIN cannot change settings, bank accounts, the QRIS max or QRIS codes', async () => {
     const admin = await adminToken('ADMIN');
     const owner = await adminToken();
-    const bank = await request(app).put('/api/admin/config').set(auth(admin)).send({ briAccountName: 'PT LAIN' });
-    expect(bank.status).toBe(403);
-    expect((await request(app).put('/api/admin/config').set(auth(admin)).send({ qrisMaxAmount: 900_000 })).status).toBe(403);
+    expect((await request(app).put('/api/admin/config').set(auth(admin)).send({ briAccountName: 'PT LAIN' })).status).toBe(403);
+    expect((await request(app).put('/api/admin/config').set(auth(admin)).send({ csWhatsapp: '6281200000001' })).status).toBe(403);
+    expect((await request(app).get('/api/admin/config').set(auth(admin))).status).toBe(403);
     expect((await request(app).post('/api/admin/qris').set(auth(admin)).send({ label: 'X', imageUrl: 'http://x/q.png' })).status).toBe(403);
-    expect((await request(app).put('/api/admin/config').set(auth(admin)).send({ csWhatsapp: '6281200000001' })).status).toBe(200);
 
-    // the dashboard sends the whole form back: unchanged bank values pass
-    const cfg = (await request(app).get('/api/admin/config').set(auth(admin))).body;
-    expect((await request(app).put('/api/admin/config').set(auth(admin)).send({ briAccountName: cfg.briAccountName, csTelegram: 'cs_mk' })).status).toBe(200);
+    // the dashboard sends the whole form back: unchanged values pass
+    const cfg = (await request(app).get('/api/admin/config').set(auth(owner))).body;
+    expect((await request(app).put('/api/admin/config').set(auth(owner)).send({ briAccountName: cfg.briAccountName, csTelegram: 'cs_mk' })).status).toBe(200);
     expect((await request(app).put('/api/admin/config').set(auth(owner)).send({ briAccountName: 'PT MURAH KUOTA' })).status).toBe(200);
   });
 
-  it('an ADMIN sees pricing without modal or upline commission and cannot save it', async () => {
-    const admin = await adminToken('ADMIN');
-    const owner = await adminToken();
-    const asAdmin = await request(app).get('/api/admin/pricing').set(auth(admin));
-    expect(asAdmin.status).toBe(200);
-    expect(asAdmin.body.rows[0].hargaBeli).toBeUndefined();
-    expect(asAdmin.body.rows[0].uplineCommission).toBeUndefined();
-    expect(asAdmin.body.rows[0].hargaAgen).toEqual(expect.any(Number));
-    const asOwner = await request(app).get('/api/admin/pricing').set(auth(owner));
-    expect(asOwner.body.rows[0].hargaBeli).toEqual(expect.any(Number));
+  it('HARGA sees pricing with harga modal and saves it; other roles get 403', async () => {
+    const harga = await adminToken(['HARGA']);
+    const finance = await adminToken(['FINANCE']);
+    const product = await adminToken(['PRODUCT']);
+    const asHarga = await request(app).get('/api/admin/pricing').set(auth(harga));
+    expect(asHarga.status).toBe(200);
+    expect(asHarga.body.rows[0].hargaBeli).toEqual(expect.any(Number));
+    expect((await request(app).get('/api/admin/pricing').set(auth(finance))).status).toBe(403);
+    expect((await request(app).get('/api/admin/pricing').set(auth(product))).status).toBe(403);
 
-    const row = asAdmin.body.rows[0];
-    const put = await request(app).put('/api/admin/pricing').set(auth(admin)).send({ field: 'hargaAgen', rows: [{ packageId: row.id, value: row.hargaAgen + 100 }] });
-    expect(put.status).toBe(403);
+    const row = asHarga.body.rows[0];
+    const body = { field: 'hargaAgen', rows: [{ packageId: row.id, value: row.hargaAgen + 100 }] };
+    expect((await request(app).put('/api/admin/pricing').set(auth(finance)).send(body)).status).toBe(403);
+    expect((await request(app).put('/api/admin/pricing').set(auth(harga)).send(body)).status).toBe(200);
   });
 });
 

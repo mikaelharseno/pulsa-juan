@@ -251,7 +251,7 @@ describe('bill payment', () => {
 describe('admin billers', () => {
   it('lists billers with usability, validates patterns, runs a real check', async () => {
     const list = await request(app).get('/api/admin/billers').set(auth(admin));
-    expect(list.body.map((b: { key: string }) => b.key).sort()).toEqual(['PLN_POSTPAID', 'TELKOM']);
+    expect(list.body.map((b: { key: string }) => b.key).sort()).toEqual(['BPJS_KES', 'DANA_NAME', 'GOPAY_NAME', 'PLN_POSTPAID', 'SHOPEEPAY_NAME', 'TELKOM']);
     expect(list.body.find((b: { key: string }) => b.key === 'PLN_POSTPAID').usable).toBe(true);
     expect(list.body.find((b: { key: string }) => b.key === 'TELKOM').usable).toBe(false);
 

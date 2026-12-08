@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { AdminRole } from '../../prisma/generated';
 import { prisma } from '../../prisma/client';
 import { forbidden } from '../lib/errors';
 import { resetAppVersionCache } from '../lib/appVersion';
@@ -33,7 +32,7 @@ export const configUpdateSchema = z.object({
   qrisMaxAmount: z.number().int().min(10000).max(100_000_000).optional(),
 });
 
-/** Tuple of every config key only an OWNER may change: the top-up bank accounts and the QRIS limit. */
+/** Tuple of every config key only a SUPERADMIN may change: the top-up bank accounts and the QRIS limit. */
 export const OWNER_ONLY_CONFIG_KEYS = [
   'briAccountNumber', 'briAccountName', 'bcaAccountNumber', 'bcaAccountName', 'mandiriAccountNumber', 'mandiriAccountName', 'qrisMaxAmount',
 ] as const;
@@ -44,11 +43,11 @@ export async function getConfig() {
   return prisma.storeConfig.upsert({ where: { id: 'singleton' }, update: {}, create: { id: 'singleton' } });
 }
 
-/** Save the store settings; refuse a non-OWNER who changes a bank account or the QRIS limit. */
-export async function updateConfig(data: z.infer<typeof configUpdateSchema>, role: AdminRole) {
+/** Save the store settings; refuse an admin without SUPERADMIN who changes a bank account or the QRIS limit. */
+export async function updateConfig(data: z.infer<typeof configUpdateSchema>, isSuperadmin: boolean) {
   const current = await getConfig();
-  if (role !== 'OWNER' && OWNER_ONLY_CONFIG_KEYS.some((k) => data[k] !== undefined && data[k] !== current[k])) {
-    throw forbidden('Rekening dan QRIS hanya bisa diubah superadmin (OWNER)');
+  if (!isSuperadmin && OWNER_ONLY_CONFIG_KEYS.some((k) => data[k] !== undefined && data[k] !== current[k])) {
+    throw forbidden('Rekening dan QRIS hanya bisa diubah SUPERADMIN');
   }
   const min = data.topUpMin ?? current.topUpMin;
   const max = data.topUpMax ?? current.topUpMax;

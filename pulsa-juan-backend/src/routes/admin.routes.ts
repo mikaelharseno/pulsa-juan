@@ -1,95 +1,102 @@
 import { Router } from 'express';
 
 import * as c from '../controller/admin.controller';
-import { authenticateAdmin, requireRole } from '../middleware/authenticateAdmin';
+import { allow, authenticateAdmin } from '../middleware/authenticateAdmin';
 
+// Every route after /login needs a signed-in admin. allow(...) lists the roles that may use a route;
+// SUPERADMIN always passes, and allow() with no roles means SUPERADMIN only.
 const router = Router();
 
 router.post('/login', c.postLogin);
 router.use(authenticateAdmin);
 router.get('/me', c.getMe);
-
-router.get('/topups', c.getTopUps);
-router.put('/topups/:id', c.putTopUp);
-
-router.get('/transactions', c.getTransactions);
-router.put('/transactions/:id', c.putTransaction);
-router.post('/transactions/:id/resend', requireRole('OWNER', 'ADMIN'), c.postTransactionResend);
-
-router.get('/agents', c.getAgents);
-router.get('/agents/:id', c.getAgent);
-router.get('/agents/:id/ledger', c.getAgentLedger);
-router.put('/agents/:id', requireRole('OWNER', 'ADMIN'), c.putAgent);
-router.post('/agents/:id/adjust-saldo', requireRole('OWNER', 'ADMIN'), c.postAdjustSaldo);
-router.post('/agents/:id/freeze', requireRole('OWNER', 'ADMIN'), c.postFreezeSaldo);
-router.post('/agents/:id/unfreeze', requireRole('OWNER', 'ADMIN'), c.postUnfreezeSaldo);
-router.post('/agents/:id/unlock-pin', requireRole('OWNER', 'ADMIN'), c.postUnlockAccountLockedByPin);
-router.post('/agents/:id/hutang-payment', requireRole('OWNER'), c.postHutangPayment);
-router.post('/agents/:id/transfer-commission-id', requireRole('OWNER'), c.postTransferCommissionId);
-
-router.get('/transfers', c.getTransfers);
-router.post('/transfers', requireRole('OWNER', 'ADMIN'), c.postTransferDraft);
-router.post('/transfers/:id/approve', requireRole('OWNER'), c.postTransferApprove);
-router.post('/transfers/:id/reject', requireRole('OWNER'), c.postTransferReject);
-router.post('/transfers/:id/reverse', requireRole('OWNER'), c.postTransferReverse);
-
-router.get('/mitra-connections', c.getConnections);
-router.put('/mitra-connections/:id', requireRole('OWNER'), c.putConnection);
-router.get('/commissions', c.getCommissions);
-
-router.get('/segments', c.getSegments);
-router.post('/segments', requireRole('OWNER', 'ADMIN'), c.postSegment);
-router.put('/segments/reorder', requireRole('OWNER', 'ADMIN'), c.putSegmentsReorder);
-router.get('/segments/:id', c.getSegment);
-router.put('/segments/:id', requireRole('OWNER', 'ADMIN'), c.putSegment);
-router.delete('/segments/:id', requireRole('OWNER'), c.deleteSegment);
-router.put('/segments/:id/draft', requireRole('OWNER', 'ADMIN'), c.putSegmentDraft);
-router.post('/segments/:id/validate', c.postSegmentValidate);
-router.post('/segments/:id/publish', requireRole('OWNER', 'ADMIN'), c.postSegmentPublish);
-router.post('/segments/:id/duplicate', requireRole('OWNER', 'ADMIN'), c.postSegmentDuplicate);
-router.get('/segments/:id/versions', c.getSegmentVersions);
-router.post('/segments/:id/restore', requireRole('OWNER', 'ADMIN'), c.postSegmentRestore);
-router.post('/segments/:id/discard-draft', requireRole('OWNER', 'ADMIN'), c.postSegmentDiscardDraft);
-
-router.get('/packages', c.getPackages);
-router.get('/packages/categories', c.getPackageCategories);
-router.post('/packages', requireRole('OWNER', 'ADMIN'), c.postPackage);
-router.post('/packages/import', requireRole('OWNER', 'ADMIN'), c.postPackagesImport);
-router.put('/packages/:id', requireRole('OWNER', 'ADMIN'), c.putPackage);
-router.delete('/packages/:id', requireRole('OWNER'), c.deletePackage);
-router.get('/pricing', c.getPricing);
-router.put('/pricing', requireRole('OWNER'), c.putPricing);
-
-router.get('/provider-prefixes', c.getPrefixes);
-router.post('/provider-prefixes', requireRole('OWNER', 'ADMIN'), c.postPrefix);
-router.delete('/provider-prefixes/:id', requireRole('OWNER', 'ADMIN'), c.deletePrefixHandler);
-
-router.get('/config', c.getConfigHandler);
-router.put('/config', requireRole('OWNER', 'ADMIN'), c.putConfigHandler);
-router.get('/kyc', c.getKycList);
-router.get('/kyc/:id/files/:kind', c.getKycFile);
-router.put('/kyc/:id', requireRole('OWNER', 'ADMIN'), c.putKyc);
-router.get('/qris', c.getQris);
-router.post('/qris', requireRole('OWNER'), c.postQris);
-router.put('/qris/:id', requireRole('OWNER'), c.putQris);
-router.delete('/qris/:id', requireRole('OWNER'), c.deleteQris);
 router.post('/uploads', c.postUpload);
 
-router.get('/product-updater', requireRole('OWNER', 'ADMIN'), c.getProductUpdaterInfo);
-router.get('/product-updater/export', requireRole('OWNER', 'ADMIN'), c.getProductUpdaterExport);
-router.post('/product-updater/preview', requireRole('OWNER', 'ADMIN'), c.postProductUpdaterPreview);
-router.post('/product-updater/apply', requireRole('OWNER', 'ADMIN'), c.postProductUpdaterApply);
-router.post('/product-updater/otomax-harga-modal/preview', requireRole('OWNER', 'ADMIN'), c.postOtomaxHargaModalPreview);
-router.post('/product-updater/otomax-harga-modal/apply', requireRole('OWNER', 'ADMIN'), c.postOtomaxHargaModalApply);
+// Kelola Admin: SUPERADMIN only (allow() with no roles).
+router.get('/admins', allow(), c.getAdmins);
+router.post('/admins', allow(), c.postAdmin);
+router.put('/admins/:id', allow(), c.putAdmin);
 
-router.get('/billers', c.getBillers);
-router.post('/billers', requireRole('OWNER', 'ADMIN'), c.postBiller);
-router.put('/billers/:id', requireRole('OWNER', 'ADMIN'), c.putBiller);
-router.post('/billers/:id/check', requireRole('OWNER', 'ADMIN'), c.postBillerCheck);
-router.get('/bill-checks/:id', c.getBillCheck);
+router.get('/topups', allow('TOPUP', 'FINANCE'), c.getTopUps);
+router.put('/topups/:id', allow('TOPUP'), c.putTopUp);
 
-router.get('/integrations', c.getIntegrations);
-router.get('/integrations/products', c.getProductIntegrations);
-router.post('/integrations/telegram/test', requireRole('OWNER', 'ADMIN'), c.postTelegramTest);
+router.get('/transactions', allow('TOPUP', 'FINANCE'), c.getTransactions);
+router.put('/transactions/:id', allow('TOPUP'), c.putTransaction);
+router.post('/transactions/:id/resend', allow('TOPUP'), c.postTransactionResend);
+
+router.get('/agents', allow('TOPUP', 'FINANCE', 'HARGA'), c.getAgents);
+router.get('/agents/:id', allow('TOPUP', 'FINANCE'), c.getAgent);
+router.get('/agents/:id/ledger', allow('TOPUP', 'FINANCE'), c.getAgentLedger);
+router.put('/agents/:id', allow('FINANCE'), c.putAgent);
+router.post('/agents/:id/adjust-saldo', allow('FINANCE'), c.postAdjustSaldo);
+router.post('/agents/:id/freeze', allow('FINANCE'), c.postFreezeSaldo);
+router.post('/agents/:id/unfreeze', allow('FINANCE'), c.postUnfreezeSaldo);
+router.post('/agents/:id/unlock-pin', allow('FINANCE'), c.postUnlockAccountLockedByPin);
+router.post('/agents/:id/hutang-payment', allow('FINANCE'), c.postHutangPayment);
+router.post('/agents/:id/transfer-commission-id', allow('FINANCE'), c.postTransferCommissionId);
+
+router.get('/transfers', allow('FINANCE'), c.getTransfers);
+router.post('/transfers', allow('FINANCE'), c.postTransferDraft);
+router.post('/transfers/:id/approve', allow('FINANCE'), c.postTransferApprove);
+router.post('/transfers/:id/reject', allow('FINANCE'), c.postTransferReject);
+router.post('/transfers/:id/reverse', allow('FINANCE'), c.postTransferReverse);
+
+router.get('/mitra-connections', allow('FINANCE'), c.getConnections);
+router.put('/mitra-connections/:id', allow('FINANCE'), c.putConnection);
+router.get('/commissions', allow('FINANCE'), c.getCommissions);
+
+router.get('/segments', allow('PRODUCT'), c.getSegments);
+router.post('/segments', allow('PRODUCT'), c.postSegment);
+router.put('/segments/reorder', allow('PRODUCT'), c.putSegmentsReorder);
+router.get('/segments/:id', allow('PRODUCT'), c.getSegment);
+router.put('/segments/:id', allow('PRODUCT'), c.putSegment);
+router.delete('/segments/:id', allow(), c.deleteSegment);
+router.put('/segments/:id/draft', allow('PRODUCT'), c.putSegmentDraft);
+router.post('/segments/:id/validate', allow('PRODUCT'), c.postSegmentValidate);
+router.post('/segments/:id/publish', allow('PRODUCT'), c.postSegmentPublish);
+router.post('/segments/:id/duplicate', allow('PRODUCT'), c.postSegmentDuplicate);
+router.get('/segments/:id/versions', allow('PRODUCT'), c.getSegmentVersions);
+router.post('/segments/:id/restore', allow('PRODUCT'), c.postSegmentRestore);
+router.post('/segments/:id/discard-draft', allow('PRODUCT'), c.postSegmentDiscardDraft);
+
+router.get('/packages', allow('PRODUCT'), c.getPackages);
+router.get('/packages/categories', allow('PRODUCT'), c.getPackageCategories);
+router.post('/packages', allow('PRODUCT'), c.postPackage);
+router.post('/packages/import', allow('PRODUCT'), c.postPackagesImport);
+router.put('/packages/:id', allow('PRODUCT'), c.putPackage);
+router.delete('/packages/:id', allow(), c.deletePackage);
+router.get('/pricing', allow('HARGA'), c.getPricing);
+router.put('/pricing', allow('HARGA'), c.putPricing);
+
+router.get('/provider-prefixes', allow(), c.getPrefixes);
+router.post('/provider-prefixes', allow(), c.postPrefix);
+router.delete('/provider-prefixes/:id', allow(), c.deletePrefixHandler);
+
+router.get('/config', allow(), c.getConfigHandler);
+router.put('/config', allow(), c.putConfigHandler);
+router.get('/kyc', allow('FINANCE'), c.getKycList);
+router.get('/kyc/:id/files/:kind', allow('FINANCE'), c.getKycFile);
+router.put('/kyc/:id', allow('FINANCE'), c.putKyc);
+router.get('/qris', allow(), c.getQris);
+router.post('/qris', allow(), c.postQris);
+router.put('/qris/:id', allow(), c.putQris);
+router.delete('/qris/:id', allow(), c.deleteQris);
+
+router.get('/product-updater', allow('PRODUCT'), c.getProductUpdaterInfo);
+router.get('/product-updater/export', allow('PRODUCT'), c.getProductUpdaterExport);
+router.post('/product-updater/preview', allow('PRODUCT'), c.postProductUpdaterPreview);
+router.post('/product-updater/apply', allow('PRODUCT'), c.postProductUpdaterApply);
+router.post('/product-updater/otomax-harga-modal/preview', allow('PRODUCT'), c.postOtomaxHargaModalPreview);
+router.post('/product-updater/otomax-harga-modal/apply', allow('PRODUCT'), c.postOtomaxHargaModalApply);
+
+router.get('/billers', allow('PRODUCT'), c.getBillers);
+router.post('/billers', allow('PRODUCT'), c.postBiller);
+router.put('/billers/:id', allow('PRODUCT'), c.putBiller);
+router.post('/billers/:id/check', allow('PRODUCT'), c.postBillerCheck);
+router.get('/bill-checks/:id', allow('PRODUCT'), c.getBillCheck);
+
+router.get('/integrations', allow('PRODUCT'), c.getIntegrations);
+router.get('/integrations/products', allow('PRODUCT'), c.getProductIntegrations);
+router.post('/integrations/telegram/test', allow(), c.postTelegramTest);
 
 export default router;

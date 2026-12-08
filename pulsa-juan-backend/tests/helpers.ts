@@ -15,14 +15,24 @@ export async function resetDb() {
   await seed();
 }
 
-export async function adminToken(role: 'OWNER' | 'ADMIN' | 'STAFF' = 'OWNER') {
+/** Legacy role names used by older tests, mapped to the multi-role set the migration gives them. */
+const LEGACY_ROLES = { ADMIN: ['TOPUP', 'FINANCE', 'PRODUCT', 'HARGA'], STAFF: [] } as const;
+
+type Role = 'SUPERADMIN' | 'TOPUP' | 'FINANCE' | 'PRODUCT' | 'HARGA';
+
+/**
+ * Admin JWT for tests. 'OWNER' logs in as the seeded SUPERADMIN; 'ADMIN' / 'STAFF' or a list of roles
+ * creates (or reuses) an admin holding exactly those roles.
+ */
+export async function adminToken(role: 'OWNER' | 'ADMIN' | 'STAFF' | Role[] = 'OWNER') {
   if (role !== 'OWNER') {
+    const roles = (Array.isArray(role) ? role : LEGACY_ROLES[role]) as Role[];
     const bcrypt = await import('bcrypt');
-    const email = role.toLowerCase() + '@test.local';
+    const email = (Array.isArray(role) ? role.join('-') || 'none' : role).toLowerCase() + '@test.local';
     await prisma.adminUser.upsert({
       where: { email },
-      update: {},
-      create: { email, name: role, role, passwordHash: await bcrypt.hash('pass1234', 4) },
+      update: { roles },
+      create: { email, name: email.split('@')[0], roles, passwordHash: await bcrypt.hash('pass1234', 4) },
     });
     const res = await request(app).post('/api/admin/login').send({ email, password: 'pass1234' });
     return res.body.token as string;

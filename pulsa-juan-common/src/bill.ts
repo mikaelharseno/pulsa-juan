@@ -103,3 +103,50 @@ export const SAMPLE_BILL_REPLIES = {
     paid: 'T#55822 R#42 BYRTELKOM.0215551234 SUKSES. SN: 7712009388231. Total Bayar 359.250',
   },
 } as const;
+
+// ---- name checks (CEKDANA, CEKGOPAY, CEKSHOOPE) ----
+// An e-wallet name check answers "akan diproses" first; the report then carries the
+// holder's name in the SN, after a wallet prefix and before "/<number>":
+//   "#306286 CEKDANA.081234567890 SUKSES. SN/Ref: DNID BUDI SXXXXX S.KXXX/081234567890. Saldo …"
+// An unregistered number still says SUKSES, but the SN repeats the number where the name goes:
+//   "#306289 CEKDANA.081200000001 SUKSES. SN/Ref: DNID 081200000001/081200000001. Saldo …"
+
+export type NameParse =
+  | { status: 'READY'; customerName: string }
+  | { status: 'NOT_PAYABLE'; reason: string }
+  | { status: 'FAILED'; reason: string }
+  | { status: 'PENDING' };
+
+/** Defaults for a NAME biller: the name sits in the SN between an optional "xxID" wallet prefix and "/<number>". */
+export const DEFAULT_NAME_PATTERNS: Required<Pick<{ [K in keyof BillerPatterns]: string }, 'nameRe' | 'notPayableRe' | 'failRe'>> = {
+  nameRe: String.raw`SN\s*\/\s*Ref\s*:\s*(?:[A-Z]{2,6}ID\s+)?(.+?)\s*\/\s*\+?\d{8,}`,
+  notPayableRe: String.raw`\b(tidak terdaftar|belum terdaftar|nomor tidak ditemukan|akun tidak ditemukan|not registered|not found)\b`,
+  failRe: String.raw`\b(gagal|salah|tidak valid|invalid|gangguan|ditolak|maaf|timeout)\b`,
+};
+
+/**
+ * Reads a name-check reply. Order: an explicit "tidak terdaftar" wins, then a captured name (a
+ * capture with no letters is the number echoed back, so the account doesn't exist), then
+ * failure words; a SUKSES with no readable name is FAILED; anything else is still PENDING.
+ */
+export function parseNameMessage(patterns: BillerPatterns, text: string): NameParse {
+  const msg = (text ?? '').replace(/\s+/g, ' ').trim();
+  const p = DEFAULT_NAME_PATTERNS;
+  if (!msg) return { status: 'PENDING' };
+  if (re(patterns.notPayableRe, p.notPayableRe).test(msg)) return { status: 'NOT_PAYABLE', reason: msg };
+  const name = capture(re(patterns.nameRe, p.nameRe), msg);
+  if (name) {
+    return /[a-z]/i.test(name) ? { status: 'READY', customerName: name } : { status: 'NOT_PAYABLE', reason: msg };
+  }
+  if (re(patterns.failRe, p.failRe).test(msg)) return { status: 'FAILED', reason: msg };
+  if (/\bsukses\b/i.test(msg)) return { status: 'FAILED', reason: msg };
+  return { status: 'PENDING' };
+}
+
+/** CEKDANA replies in the wording OtomaX sent on 8 Dec 2026 (number and name replaced); used by tests, the fake center and the dashboard "Tes pola" box. */
+export const SAMPLE_NAME_REPLIES = {
+  ready: '#306286 CEKDANA.081234567890 SUKSES. SN/Ref: DNID BUDI SXXXXX S.KXXX/081234567890. Saldo 271,810-0=271,810 @08/12 19:34:46 * TRX Normal',
+  notRegistered: '#306289 CEKDANA.081200000001 SUKSES. SN/Ref: DNID 081200000001/081200000001. Saldo 271,810-0=271,810 @08/12 19:34:51 * TRX Normal',
+  pending: '#306286 CEKDANA.081234567890 akan diproses @19:34. Saldo 271,810 - 0 = 271,810 * TRX Normal',
+  failed: 'CEKDANA.081234567890 GAGAL. . Saldo 271,810 @19:33 * TRX Normal',
+} as const;

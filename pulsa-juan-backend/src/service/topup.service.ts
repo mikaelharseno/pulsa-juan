@@ -1,8 +1,9 @@
 import { formatRp, kodeUnikBase, nextKodeUnik, toInternationalMobile } from 'pulsa-juan-common';
 import { z } from 'zod';
 
-import { Agent, AdminRole, BankCode, Prisma, TopUpStatus } from '../../prisma/generated';
+import { Agent, AdminPermission, BankCode, Prisma, TopUpStatus } from '../../prisma/generated';
 import { prisma } from '../../prisma/client';
+import { dayParam, dayRange } from '../lib/dayRange';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { audit } from './audit.service';
 import { bankAccounts, getConfig } from './config.service';
@@ -125,14 +126,35 @@ export async function claimTopUp(agent: Agent, id: string) {
   return { ...(await withBankDetails(updated)), waText, waUrl };
 }
 
-export async function listTopUps(agentId: string) {
-  return prisma.topUpOrder.findMany({ where: { agentId }, orderBy: { createdAt: 'desc' }, take: 100 });
+export const agentTopUpListSchema = z.object({
+  from: dayParam,
+  to: dayParam,
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+/**
+ * The agent's top-up orders, newest first, filtered by WIB day. Without page/pageSize it returns
+ * the latest 100, which is what apps before 1.6.0 expect.
+ */
+export async function listTopUps(agentId: string, q: z.infer<typeof agentTopUpListSchema> = {}) {
+  const where: Prisma.TopUpOrderWhereInput = { agentId };
+  if (q.from || q.to) where.createdAt = dayRange(q.from, q.to);
+  const pageSize = q.pageSize ?? 100;
+  const page = q.page ?? 1;
+  return prisma.topUpOrder.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize });
 }
 
-export async function adminListTopUps(q: { status?: string; search?: string; agentId?: string; page?: number; pageSize?: number }) {
+/** One top-up order of the agent, or null when it isn't theirs. */
+export async function getTopUpForAgent(agentId: string, id: string) {
+  return prisma.topUpOrder.findFirst({ where: { id, agentId } });
+}
+
+export async function adminListTopUps(q: { status?: string; search?: string; agentId?: string; from?: string; to?: string; page?: number; pageSize?: number }) {
   const page = q.page ?? 1;
   const pageSize = Math.min(q.pageSize ?? 50, 200);
   const where: Prisma.TopUpOrderWhereInput = {};
+  if (q.from || q.to) where.createdAt = dayRange(q.from, q.to);
   if (q.status === 'OPEN' || !q.status) where.status = { in: OPEN };
   else if (q.status !== 'ALL') where.status = q.status as TopUpStatus;
   if (q.agentId) where.agentId = q.agentId;
@@ -164,7 +186,7 @@ export interface ConfirmInput {
   proofImageUrl?: string | null;
 }
 
-export async function adminUpdateTopUp(admin: { adminId: string; role: AdminRole }, id: string, input: ConfirmInput) {
+export async function adminUpdateTopUp(admin: { adminId: string; roles: AdminPermission[] }, id: string, input: ConfirmInput) {
   const order = await prisma.topUpOrder.findUnique({ where: { id } });
   if (!order) throw notFound('Top up tidak ditemukan');
 
@@ -179,7 +201,7 @@ export async function adminUpdateTopUp(admin: { adminId: string; role: AdminRole
   }
 
   const credit = !!input.credit;
-  if (credit && admin.role !== 'OWNER') throw forbidden('Konfirmasi kredit (hutang) hanya untuk OWNER');
+  if (credit && !admin.roles.includes('SUPERADMIN')) throw forbidden('Konfirmasi kredit (hutang) hanya untuk SUPERADMIN');
   if (!credit && !input.proofImageUrl) throw badRequest('Bukti mutasi bank wajib diunggah', 'PROOF_REQUIRED');
 
   // the agent is credited the full transfer, kode unik included (100.000 + 123 → 100.123),

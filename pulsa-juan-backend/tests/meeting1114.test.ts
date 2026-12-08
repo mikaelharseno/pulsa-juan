@@ -88,10 +88,10 @@ describe('saldo transfers', () => {
     expect(ledger.body.entries[0]).toMatchObject({ type: 'TRANSFER', delta: 20_000 });
   });
 
-  it('admin draft → OWNER approves / rejects / reverses; shortfall becomes hutang', async () => {
+  it('FINANCE drafts and approves / rejects / reverses; other roles get 403; shortfall becomes hutang', async () => {
     const owner = await adminToken();
-    const admin = await adminToken('ADMIN');
-    const staff = await adminToken('STAFF');
+    const admin = await adminToken(['FINANCE']);
+    const staff = await adminToken(['TOPUP']);
     const a = await registerAgent('DrafA');
     const b = await registerAgent('DrafB');
     await giveSaldo(a.agent.id, 40_000);
@@ -102,9 +102,9 @@ describe('saldo transfers', () => {
     expect(draft.status).toBe(201);
     expect(draft.body.status).toBe('DRAFT');
     expect(await saldoOf(a.agent.id)).toBe(40_000);
-    expect((await request(app).post(`/api/admin/transfers/${draft.body.id}/approve`).set(auth(admin))).status).toBe(403);
+    expect((await request(app).post(`/api/admin/transfers/${draft.body.id}/approve`).set(auth(staff))).status).toBe(403);
 
-    const approved = await request(app).post(`/api/admin/transfers/${draft.body.id}/approve`).set(auth(owner));
+    const approved = await request(app).post(`/api/admin/transfers/${draft.body.id}/approve`).set(auth(admin));
     expect(approved.body.status).toBe('DONE');
     expect(await saldoOf(a.agent.id)).toBe(10_000);
     expect(await saldoOf(b.agent.id)).toBe(30_000);
@@ -122,7 +122,7 @@ describe('saldo transfers', () => {
     const rejected = await request(app).post(`/api/admin/transfers/${second.body.id}/reject`).set(auth(owner)).send({ reason: 'tidak perlu' });
     expect(rejected.body).toMatchObject({ status: 'REJECTED', rejectReason: 'tidak perlu' });
     expect(await saldoOf(a.agent.id)).toBe(40_000);
-    const list = await request(app).get('/api/admin/transfers').set(auth(staff));
+    const list = await request(app).get('/api/admin/transfers').set(auth(admin));
     expect(list.body.transfers.map((t: { status: string }) => t.status)).toEqual(expect.arrayContaining(['REVERSED', 'REJECTED']));
   });
 });
