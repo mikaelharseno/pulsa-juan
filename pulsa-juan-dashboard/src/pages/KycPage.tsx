@@ -4,8 +4,10 @@ import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { api, errMsg, fmtDate } from '../api';
-import { useRole } from '../auth/useSession';
+import { useCan } from '../auth/useSession';
 import { PageHeader } from '../components/common';
+import { ExportCsvButton } from '../components/ExportCsvButton';
+import { CsvColumn, csvDate } from '../lib/exportCsv';
 
 interface Chroma { r: number; g: number; b: number; luma: number }
 interface Submission {
@@ -28,6 +30,21 @@ interface Submission {
   };
 }
 interface Page { total: number; submissions: Submission[] }
+
+/** Tuple of every Verifikasi Identitas CSV column. */
+const KYC_CSV: CsvColumn<Submission>[] = [
+  { header: 'Agen', value: (s) => s.agent.name },
+  { header: 'HP', value: (s) => s.agent.phone },
+  { header: 'NIK', value: (s) => s.nik },
+  { header: 'Nama (KTP)', value: (s) => s.name },
+  { header: 'NIK terbaca', value: (s) => s.ocrNik },
+  { header: 'Nama terbaca', value: (s) => s.ocrName },
+  { header: 'Cek wajah', value: (s) => (s.liveness.passed === null ? '' : s.liveness.passed ? 'Lolos' : 'Gagal') },
+  { header: 'Status', value: (s) => s.status },
+  { header: 'Alasan tolak', value: (s) => s.rejectReason },
+  { header: 'Dikirim', value: (s) => csvDate(s.createdAt) },
+  { header: 'Diperiksa', value: (s) => csvDate(s.reviewedAt) },
+];
 
 const STATUS_LABEL: Record<string, string> = { PENDING: 'Menunggu', VERIFIED: 'Disetujui', REJECTED: 'Ditolak' };
 const STATUS_COLOR: Record<string, 'warning' | 'success' | 'error'> = { PENDING: 'warning', VERIFIED: 'success', REJECTED: 'error' };
@@ -71,8 +88,7 @@ function PrivateImage({ submissionId, kind, height = 220, label }: { submissionI
 
 function Review({ s, onClose }: { s: Submission; onClose: () => void }) {
   const qc = useQueryClient();
-  const role = useRole();
-  const canReview = role === 'OWNER' || role === 'ADMIN';
+  const canReview = useCan('FINANCE');
   const [nik, setNik] = useState(s.nik);
   const [reason, setReason] = useState('');
   const review = useMutation({
@@ -175,12 +191,15 @@ export default function KycPage() {
         title="Verifikasi Identitas"
         subtitle="Agen yang ingin memakai layanan Plus (mis. top up e-wallet). Cocokkan foto KTP, selfie dan cek wajah, lalu setujui atau tolak."
         actions={
-          <Select size="small" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
-            <MenuItem value="PENDING">Menunggu</MenuItem>
-            <MenuItem value="VERIFIED">Disetujui</MenuItem>
-            <MenuItem value="REJECTED">Ditolak</MenuItem>
-            <MenuItem value="ALL">Semua</MenuItem>
-          </Select>
+          <>
+            <Select size="small" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+              <MenuItem value="PENDING">Menunggu</MenuItem>
+              <MenuItem value="VERIFIED">Disetujui</MenuItem>
+              <MenuItem value="REJECTED">Ditolak</MenuItem>
+              <MenuItem value="ALL">Semua</MenuItem>
+            </Select>
+            <ExportCsvButton name="verifikasi-identitas" columns={KYC_CSV} rows={rows} disabled={!rows.length} />
+          </>
         }
       />
       {q.isError && <Alert severity="error" sx={{ mb: 2 }}>{errMsg(q.error)}</Alert>}

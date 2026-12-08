@@ -3,9 +3,14 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { statusMeta } from 'pulsa-juan-common';
+
 import { api, errMsg, fmtDate, fmtRp } from '../api';
-import { useRole } from '../auth/useSession';
+import { useCan } from '../auth/useSession';
+import { CsvColumn, csvDate, fetchAllPages } from '../lib/exportCsv';
 import { ConfirmDialog, StatusChip } from './common';
+import { DateRangeFields } from './DateRangeFields';
+import { ExportCsvButton } from './ExportCsvButton';
 import { FileDropZone, PROOF_ACCEPT } from './DropZone';
 
 interface TopUp {
@@ -37,6 +42,25 @@ interface TopUpPage {
 
 const PAGE_SIZE = 50;
 
+/** Tuple of every Top Up Saldo CSV column, in table order. */
+const TOPUP_CSV: CsvColumn<TopUp>[] = [
+  { header: 'No', value: (t) => t.orderNumber },
+  { header: 'Agen', value: (t) => t.agent.name },
+  { header: 'HP / Email agen', value: (t) => t.agent.phone ?? t.agent.email },
+  { header: 'Nominal', value: (t) => t.amount },
+  { header: 'Kode unik', value: (t) => t.kodeUnik },
+  { header: 'Total transfer', value: (t) => t.totalTransfer },
+  { header: 'Biaya admin QRIS', value: (t) => t.adminFee ?? 0 },
+  { header: 'Bank', value: (t) => (t.bank === 'QRIS' ? `QRIS ${t.qrisCode?.label ?? ''}`.trim() : t.bank) },
+  { header: 'Status', value: (t) => statusMeta(t.status).label },
+  { header: 'Kredit (hutang)', value: (t) => (t.isCredit ? 'Ya' : '') },
+  { header: 'Klaim bayar', value: (t) => csvDate(t.claimedAt) },
+  { header: 'Dibayar', value: (t) => csvDate(t.paidAt) },
+  { header: 'Dibuat', value: (t) => csvDate(t.createdAt) },
+  { header: 'Alasan tolak', value: (t) => t.rejectReason },
+  { header: 'Bukti', value: (t) => t.proofImageUrl },
+];
+
 /**
  * Saldo top-up requests with manual confirmation. The agent is credited the
  * whole transfer (nominal + kode unik), minus the QRIS admin fee when paid by QRIS. With `agentId` it is scoped to one agent.
@@ -45,12 +69,19 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
   const [status, setStatus] = useState(defaultStatus);
   const [search, setSearch] = useState('');
   const [applied, setApplied] = useState('');
+  const [range, setRange] = useState({ from: '', to: '' });
   const qc = useQueryClient();
-  const role = useRole();
+  const isSuperadmin = useCan();
+  const canAct = useCan('TOPUP');
+  const filters = { status, search: applied || undefined, agentId, from: range.from || undefined, to: range.to || undefined };
+  const exportAll = () =>
+    fetchAllPages(async (page, pageSize) => {
+      const d = (await api.get<TopUpPage>('/admin/topups', { params: { ...filters, page, pageSize } })).data;
+      return { rows: d.topUps, total: d.total };
+    });
   const q = useInfiniteQuery({
-    queryKey: ['admin-topups', status, applied, agentId ?? null],
-    queryFn: async ({ pageParam }) =>
-      (await api.get<TopUpPage>('/admin/topups', { params: { status, search: applied || undefined, agentId, page: pageParam, pageSize: PAGE_SIZE } })).data,
+    queryKey: ['admin-topups', status, applied, agentId ?? null, range.from, range.to],
+    queryFn: async ({ pageParam }) => (await api.get<TopUpPage>('/admin/topups', { params: { ...filters, page: pageParam, pageSize: PAGE_SIZE } })).data,
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
     refetchInterval: 30_000,
@@ -114,9 +145,11 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
           onBlur={() => setApplied(search)}
           sx={{ minWidth: 240 }}
         />
+        <DateRangeFields from={range.from} to={range.to} onChange={setRange} />
         <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto' }}>
           {rows.length} dari {total} · terbaru di atas
         </Typography>
+        <ExportCsvButton name={agentId ? 'top-up-agen' : 'top-up-saldo'} columns={TOPUP_CSV} load={exportAll} disabled={!total} />
       </Box>
       <Paper sx={{ overflowX: 'auto' }}>
         <Table size="small">
@@ -186,7 +219,7 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
                   )}
                 </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  {(t.status === 'PENDING' || t.status === 'CLAIMED') && (
+                  {canAct && (t.status === 'PENDING' || t.status === 'CLAIMED') && (
                     <>
                       <Button size="small" variant="contained" onClick={() => setConfirm(t)} sx={{ mr: 1 }}>
                         Konfirmasi
@@ -252,7 +285,7 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
             ) : (
               <FileDropZone accept={PROOF_ACCEPT} onFiles={(f) => setFile(f[0] ?? null)} label="Tarik & letakkan screenshot mutasi bank (JPG/PNG), atau klik untuk pilih" />
             )}
-            {role === 'OWNER' && (
+            {isSuperadmin && (
               <FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={credit} onChange={(e) => setCredit(e.target.checked)} />} label="Konfirmasi sebagai kredit (hutang) — tanpa bukti transfer" />
             )}
           </>

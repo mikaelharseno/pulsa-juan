@@ -3,9 +3,22 @@ import axios from 'axios';
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:3030/api';
 const KEY = 'pulsajuanAdminSession';
 
+/** Type alias for a dashboard role; an admin can hold several. SUPERADMIN passes every check. */
+export type AdminRoleName = 'SUPERADMIN' | 'TOPUP' | 'FINANCE' | 'PRODUCT' | 'HARGA';
+
+/** Tuple of every dashboard role with the label Kelola Admin shows for it. */
+export const ADMIN_ROLES: { role: AdminRoleName; label: string; hint: string }[] = [
+  { role: 'SUPERADMIN', label: 'Superadmin', hint: 'Semua halaman, Pengaturan, Kelola Admin' },
+  { role: 'TOPUP', label: 'Top Up', hint: 'Top Up Saldo dan Order Isi Pulsa' },
+  { role: 'FINANCE', label: 'Finance', hint: 'Transfer Saldo, Referral, saldo agen, Verifikasi' },
+  { role: 'PRODUCT', label: 'Product', hint: 'Segmen, Paket, Tagihan, Product Updater' },
+  { role: 'HARGA', label: 'Harga', hint: 'Harga Agen dan Komisi' },
+];
+
 export interface AdminSession {
   token: string;
-  admin: { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'STAFF' };
+  /** ``roles`` is missing on sessions saved before multi-role admins until GET /me refreshes them */
+  admin: { id: string; email: string; name: string; roles?: AdminRoleName[] };
 }
 
 function decodeExp(token: string): number | null {

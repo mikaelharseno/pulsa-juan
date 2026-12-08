@@ -6,8 +6,10 @@ import { useMemo, useState } from 'react';
 import { api, errMsg, fmtDate, fmtRp } from '../api';
 import { ConfirmDialog, PageHeader } from '../components/common';
 import { FileDropZone } from '../components/DropZone';
+import { ExportCsvButton } from '../components/ExportCsvButton';
 import { OtomaxHargaModalCard } from '../components/OtomaxHargaModalCard';
 import { readCsv } from '../lib/csv';
+import { CsvColumn, csvCell, csvDate } from '../lib/exportCsv';
 import { readXlsx } from '../lib/xlsx';
 
 type Provider = (typeof PROVIDERS)[number];
@@ -115,11 +117,30 @@ function parseSheet(name: string, rows: string[][]): ParsedSheet {
   return { name, tile: detectTile(name), rows: parsed, problem: parsed.length ? null : 'Tidak ada baris produk', hasHargaModal };
 }
 
-/** CSV cell: quoted when it holds a comma, quote or line break. */
-const csvCell = (v: string | number) => {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
+/** Text of a history row's "Harga" column: what the upload changed in prices, or the margin rule it used. */
+function historyPriceText(h: HistoryRow) {
+  if (h.summary.hargaModal) return `${h.summary.hargaModal.changed} harga modal`;
+  if (h.summary.priceChanges) return `${h.summary.priceChanges.agentPrice} harga agen · ${h.summary.priceChanges.commission} komisi`;
+  if (h.summary.rule) return `margin +${fmtRp(h.summary.rule.fixed)} +${h.summary.rule.percent}% ↑${fmtRp(h.summary.rule.roundTo)}`;
+  return '-';
+}
+
+/** Text of a history row's "Hasil" column: the product counts per outcome. */
+function historyResultText(h: HistoryRow) {
+  const c = h.summary.counts;
+  if (h.summary.source === 'OTOMAX_TSV') return `${c.PRICE_CHANGED ?? 0} berubah · ${c.UNCHANGED ?? 0} tetap`;
+  return `${c.NEW ?? 0} baru · ${c.PRICE_CHANGED ?? 0} harga · ${c.DETAILS_CHANGED ?? 0} detail · ${c.REACTIVATED ?? 0} kembali · ${c.ARCHIVED ?? c.DEACTIVATED ?? 0} dihapus/nonaktif${c.ERROR ? ` · ${c.ERROR} error` : ''}`;
+}
+
+/** Tuple of every Riwayat update CSV column. */
+const HISTORY_CSV: CsvColumn<HistoryRow>[] = [
+  { header: 'Waktu', value: (h) => csvDate(h.createdAt) },
+  { header: 'File', value: (h) => h.fileName },
+  { header: 'Sumber', value: (h) => (h.summary.source === 'OTOMAX_TSV' ? 'TSV OtomaX' : h.summary.source === 'DETAIL_PRODUK' ? 'Detail Produk' : '') },
+  { header: 'Admin', value: (h) => h.admin?.name },
+  { header: 'Harga', value: historyPriceText },
+  { header: 'Hasil', value: historyResultText },
+];
 
 export default function ProductUpdaterPage() {
   const qc = useQueryClient();
@@ -364,13 +385,15 @@ export default function ProductUpdaterPage() {
         </Paper>
       )}
 
-      <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>Riwayat update</Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700, mr: 'auto' }}>Riwayat update</Typography>
+        <ExportCsvButton name="riwayat-product-updater" columns={HISTORY_CSV} rows={info.data?.history ?? []} disabled={!info.data?.history.length} />
+      </Box>
       <Paper sx={{ overflowX: 'auto' }}>
         <Table size="small">
           <TableHead><TableRow><TableCell>Waktu</TableCell><TableCell>File</TableCell><TableCell>Admin</TableCell><TableCell>Harga</TableCell><TableCell>Hasil</TableCell></TableRow></TableHead>
           <TableBody>
             {(info.data?.history ?? []).map((h) => {
-              const c = h.summary.counts;
               return (
                 <TableRow key={h.id}>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(h.createdAt)}</TableCell>
@@ -381,18 +404,8 @@ export default function ProductUpdaterPage() {
                     {h.summary.codeType === 'MARKET' && <Chip size="small" label="pasar" sx={{ ml: 1 }} />}
                   </TableCell>
                   <TableCell>{h.admin?.name ?? '-'}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    {h.summary.hargaModal
-                      ? `${h.summary.hargaModal.changed} harga modal`
-                      : h.summary.priceChanges
-                      ? `${h.summary.priceChanges.agentPrice} harga agen · ${h.summary.priceChanges.commission} komisi`
-                      : h.summary.rule ? `margin +${fmtRp(h.summary.rule.fixed)} +${h.summary.rule.percent}% ↑${fmtRp(h.summary.rule.roundTo)}` : '-'}
-                  </TableCell>
-                  <TableCell>
-                    {h.summary.source === 'OTOMAX_TSV'
-                      ? `${c.PRICE_CHANGED ?? 0} berubah · ${c.UNCHANGED ?? 0} tetap`
-                      : `${c.NEW ?? 0} baru · ${c.PRICE_CHANGED ?? 0} harga · ${c.DETAILS_CHANGED ?? 0} detail · ${c.REACTIVATED ?? 0} kembali · ${c.ARCHIVED ?? c.DEACTIVATED ?? 0} dihapus/nonaktif${c.ERROR ? ` · ${c.ERROR} error` : ''}`}
-                  </TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{historyPriceText(h)}</TableCell>
+                  <TableCell>{historyResultText(h)}</TableCell>
                 </TableRow>
               );
             })}

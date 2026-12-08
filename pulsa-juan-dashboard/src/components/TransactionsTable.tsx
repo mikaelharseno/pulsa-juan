@@ -3,8 +3,14 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { statusMeta } from 'pulsa-juan-common';
+
 import { api, errMsg, fmtDate, fmtRp } from '../api';
+import { useCan } from '../auth/useSession';
+import { CsvColumn, csvDate, fetchAllPages } from '../lib/exportCsv';
 import { ConfirmDialog, StatusChip } from './common';
+import { DateRangeFields } from './DateRangeFields';
+import { ExportCsvButton } from './ExportCsvButton';
 
 export interface Trx {
   id: string;
@@ -12,6 +18,8 @@ export interface Trx {
   segmentLabel: string;
   phoneNumber: string | null;
   customerId: string | null;
+  /** holder name from the e-wallet name check the agent confirmed */
+  customerName?: string | null;
   summary: { label: string; value: string }[];
   amountBase: number;
   adminFee: number;
@@ -57,6 +65,28 @@ const STATUS_FILTERS = [
   { value: 'REFUNDED', label: 'Direfund' },
 ];
 
+/** Tuple of every Order Isi Pulsa CSV column, in table order plus the money split. */
+const TRX_CSV: CsvColumn<Trx>[] = [
+  { header: 'No', value: (t) => t.trxNumber },
+  { header: 'Waktu', value: (t) => csvDate(t.createdAt) },
+  { header: 'Agen', value: (t) => t.agent.name },
+  { header: 'HP agen', value: (t) => t.agent.phone },
+  { header: 'Layanan', value: (t) => t.segmentLabel },
+  { header: 'Tujuan', value: (t) => t.phoneNumber ?? t.customerId },
+  { header: 'Nama tujuan', value: (t) => t.customerName ?? t.billCheck?.customerName },
+  { header: 'Paket', value: (t) => t.package?.name ?? t.billCheck?.biller.name },
+  { header: 'Kode produk', value: (t) => t.package?.supplierSku ?? t.package?.code ?? t.billCheck?.biller.payCode },
+  { header: 'Harga dasar', value: (t) => t.amountBase },
+  { header: 'Biaya admin', value: (t) => t.adminFee },
+  { header: 'Total', value: (t) => t.total },
+  { header: 'Status', value: (t) => statusMeta(t.status).label },
+  { header: 'Ditahan', value: (t) => (t.status === 'PENDING' && t.heldAt ? 'Ya' : '') },
+  { header: 'Proses', value: (t) => (t.provider === 'otomax' ? 'OtomaX' : t.fulfillmentMode === 'MANUAL' ? 'Manual' : t.provider) },
+  { header: 'SN', value: (t) => t.serialNumber },
+  { header: 'Alasan gagal / refund', value: (t) => t.refundReason ?? t.failReason },
+  { header: 'Diproses', value: (t) => csvDate(t.processedAt) },
+];
+
 /**
  * "Isi pulsa" order log: newest first, all statuses by default, "Muat lagi"
  * paging. With `agentId` it is scoped to one agent (agent detail page and
@@ -66,21 +96,24 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
   const [status, setStatus] = useState('ALL');
   const [search, setSearch] = useState('');
   const [applied, setApplied] = useState('');
+  const [range, setRange] = useState({ from: '', to: '' });
+  const canAct = useCan('TOPUP');
   const qc = useQueryClient();
+  const filters = {
+    ...(status === 'HELD' ? { held: '1' } : { status }),
+    search: applied || undefined,
+    agentId,
+    from: range.from || undefined,
+    to: range.to || undefined,
+  };
+  const exportAll = () =>
+    fetchAllPages(async (page, pageSize) => {
+      const d = (await api.get<TrxPage>('/admin/transactions', { params: { ...filters, page, pageSize } })).data;
+      return { rows: d.transactions, total: d.total };
+    });
   const q = useInfiniteQuery({
-    queryKey: ['admin-transactions', status, applied, agentId ?? null],
-    queryFn: async ({ pageParam }) =>
-      (
-        await api.get<TrxPage>('/admin/transactions', {
-          params: {
-            ...(status === 'HELD' ? { held: '1' } : { status }),
-            search: applied || undefined,
-            agentId,
-            page: pageParam,
-            pageSize: PAGE_SIZE,
-          },
-        })
-      ).data,
+    queryKey: ['admin-transactions', status, applied, agentId ?? null, range.from, range.to],
+    queryFn: async ({ pageParam }) => (await api.get<TrxPage>('/admin/transactions', { params: { ...filters, page: pageParam, pageSize: PAGE_SIZE } })).data,
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
     refetchInterval: 20_000,
@@ -147,9 +180,11 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
           onBlur={() => setApplied(search)}
           sx={{ minWidth: 240 }}
         />
+        <DateRangeFields from={range.from} to={range.to} onChange={setRange} />
         <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto' }}>
           {rows.length} dari {total} order · terbaru di atas
         </Typography>
+        <ExportCsvButton name={agentId ? 'order-agen' : 'order-isi-pulsa'} columns={TRX_CSV} load={exportAll} disabled={!total} />
       </Box>
       <Paper sx={{ overflowX: 'auto' }}>
         <Table size="small">
@@ -183,7 +218,12 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
                   </TableCell>
                 )}
                 <TableCell>{t.segmentLabel}</TableCell>
-                <TableCell>{t.phoneNumber ?? t.customerId ?? '-'}</TableCell>
+                <TableCell>
+                  {t.phoneNumber ?? t.customerId ?? '-'}
+                  {t.customerName ? (
+                    <Typography variant="caption" color="text.secondary" component="div">a.n. {t.customerName}</Typography>
+                  ) : null}
+                </TableCell>
                 <TableCell>
                   {t.package ? (
                     <>
@@ -238,7 +278,7 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
                 </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   <Button size="small" onClick={() => setDetail(t)}>Detail</Button>
-                  {t.status === 'PENDING' && (
+                  {canAct && t.status === 'PENDING' && (
                     <>
                       {t.heldAt && t.provider === 'otomax' && (
                         <Button size="small" variant="outlined" color="warning" sx={{ ml: 1 }} onClick={() => setResend(t)}>Kirim ulang</Button>
@@ -247,7 +287,7 @@ export function TransactionsTable({ agentId, showAgent = true }: { agentId?: str
                       <Button size="small" color="error" sx={{ ml: 1 }} onClick={() => setFail(t)}>Gagal</Button>
                     </>
                   )}
-                  {t.status === 'SUCCESS' && (
+                  {canAct && t.status === 'SUCCESS' && (
                     <Button size="small" color="warning" sx={{ ml: 1 }} onClick={() => setRefund(t)}>Refund</Button>
                   )}
                 </TableCell>

@@ -5,11 +5,13 @@ import { useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { api, errMsg, fmtDate, fmtRp } from '../api';
-import { useRole } from '../auth/useSession';
+import { useCan } from '../auth/useSession';
 import { ConfirmDialog, StatusChip } from '../components/common';
 import { FileDropZone, PROOF_ACCEPT } from '../components/DropZone';
+import { ExportCsvButton } from '../components/ExportCsvButton';
 import { TopUpsTable } from '../components/TopUpsTable';
 import { TransactionsTable } from '../components/TransactionsTable';
+import { CsvColumn, csvDate, fetchAllPages } from '../lib/exportCsv';
 import type { AgentRow } from './AgentsPage';
 
 interface LedgerEntry { id: string; type: string; delta: number; balanceAfter: number; note: string | null; transferNote?: string | null; referenceId: string | null; createdAt: string }
@@ -36,6 +38,24 @@ type TabKey = (typeof TABS)[number];
 
 const LEDGER_LABEL: Record<string, string> = { TOPUP: 'Top up', PURCHASE: 'Order', REFUND: 'Refund', ADJUSTMENT: 'Penyesuaian', COMMISSION: 'Komisi' };
 
+/** Tuple of every Mutasi Saldo CSV column. */
+const LEDGER_CSV: CsvColumn<LedgerEntry>[] = [
+  { header: 'Waktu', value: (l) => csvDate(l.createdAt) },
+  { header: 'Jenis', value: (l) => LEDGER_LABEL[l.type] ?? l.type },
+  { header: 'Mutasi', value: (l) => l.delta },
+  { header: 'Saldo setelah', value: (l) => l.balanceAfter },
+  { header: 'Keterangan', value: (l) => l.note },
+  { header: 'Catatan transfer', value: (l) => l.transferNote },
+  { header: 'Referensi', value: (l) => l.referenceId },
+];
+
+/** Tuple of every Referral (mitra) CSV column. */
+const DOWNLINE_CSV: CsvColumn<AgentDetail['downline'][number]>[] = [
+  { header: 'Mitra', value: (d) => d.agent.name },
+  { header: 'Kode', value: (d) => d.agent.commisionUniqueId },
+  { header: 'Bergabung', value: (d) => csvDate(d.createdAt) },
+];
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <TableRow>
@@ -54,8 +74,15 @@ function LedgerTable({ agentId }: { agentId: string }) {
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
   });
   const rows = q.data?.pages.flatMap((p) => p.entries) ?? [];
+  const exportAll = () => fetchAllPages(async (page, pageSize) => {
+    const d = (await api.get<{ entries: LedgerEntry[]; total: number }>(`/admin/agents/${agentId}/ledger`, { params: { page, pageSize } })).data;
+    return { rows: d.entries, total: d.total };
+  });
   return (
     <>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+        <ExportCsvButton name={`mutasi-saldo-${agentId}`} columns={LEDGER_CSV} load={exportAll} disabled={!rows.length} />
+      </Box>
       <Paper sx={{ overflowX: 'auto' }}>
         <Table size="small">
           <TableHead><TableRow><TableCell>Waktu</TableCell><TableCell>Jenis</TableCell><TableCell align="right">Mutasi</TableCell><TableCell align="right">Saldo setelah</TableCell><TableCell>Catatan</TableCell></TableRow></TableHead>
@@ -87,7 +114,7 @@ export default function AgentDetailPage() {
   const [params, setParams] = useSearchParams();
   const tab: TabKey = (TABS as readonly string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as TabKey) : 'profil';
   const navigate = useNavigate();
-  const role = useRole();
+  const isFinance = useCan('FINANCE');
   const qc = useQueryClient();
   const detail = useQuery({ queryKey: ['admin-agent', id], queryFn: async () => (await api.get<AgentDetail>(`/admin/agents/${id}`)).data });
   const refresh = () => {
@@ -153,15 +180,15 @@ export default function AgentDetailPage() {
         {a.pinLockedAt && <Chip size="small" color="error" label="Akun dikunci: salah PIN 10 kali" title={`sejak ${fmtDate(a.pinLockedAt)}`} />}
         <Box sx={{ flex: 1 }} />
         <Button size="small" variant="outlined" onClick={() => setAdjust(true)}>Sesuaikan saldo</Button>
-        {role !== 'STAFF' && a.pinLockedAt && (
+        {isFinance && a.pinLockedAt && (
           <Button size="small" variant="contained" color="success" disabled={unlockM.isPending} onClick={() => { if (window.confirm(`Buka kunci akun ${a.name}? Saldo yang dibekukan karena salah PIN ikut dicairkan.`)) unlockM.mutate(); }}>
             Buka kunci PIN
           </Button>
         )}
-        {role !== 'STAFF' && <Button size="small" variant="outlined" color={a.saldoFrozenAt ? 'success' : 'error'} onClick={() => setFreeze(true)}>{a.saldoFrozenAt ? 'Cairkan saldo' : 'Bekukan saldo'}</Button>}
+        {isFinance && <Button size="small" variant="outlined" color={a.saldoFrozenAt ? 'success' : 'error'} onClick={() => setFreeze(true)}>{a.saldoFrozenAt ? 'Cairkan saldo' : 'Bekukan saldo'}</Button>}
         <Button size="small" variant="outlined" color={a.status === 'ACTIVE' ? 'error' : 'success'} onClick={() => statusM.mutate(a.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE')}>{a.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}</Button>
-        {role === 'OWNER' && <Button size="small" variant="outlined" onClick={() => setHutang(true)} disabled={a.hutang <= 0}>Bayar hutang</Button>}
-        {role === 'OWNER' && <Button size="small" variant="outlined" color="warning" onClick={() => setTransfer(true)}>Pindahkan kode komisi</Button>}
+        {isFinance && <Button size="small" variant="outlined" onClick={() => setHutang(true)} disabled={a.hutang <= 0}>Bayar hutang</Button>}
+        {isFinance && <Button size="small" variant="outlined" color="warning" onClick={() => setTransfer(true)}>Pindahkan kode komisi</Button>}
       </Box>
 
       <Tabs value={tab} onChange={(_, v) => setParams({ tab: v }, { replace: true })} sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }} variant="scrollable">
@@ -224,7 +251,10 @@ export default function AgentDetailPage() {
       {tab === 'saldo' && <LedgerTable agentId={id} />}
       {tab === 'order' && <TransactionsTable agentId={id} showAgent={false} />}
       {tab === 'topup' && <TopUpsTable agentId={id} showAgent={false} defaultStatus="ALL" />}
-      {tab === 'referral' && (
+      {tab === 'referral' && (<>
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1, maxWidth: 820 }}>
+          <ExportCsvButton name={`referral-${a.commisionUniqueId}`} columns={DOWNLINE_CSV} rows={a.downline} disabled={!a.downline.length} />
+        </Box>
         <Paper sx={{ overflowX: 'auto', maxWidth: 820 }}>
           <Table size="small">
             <TableHead><TableRow><TableCell>Mitra</TableCell><TableCell>Kode</TableCell><TableCell>Bergabung</TableCell></TableRow></TableHead>
@@ -240,7 +270,7 @@ export default function AgentDetailPage() {
             </TableBody>
           </Table>
         </Paper>
-      )}
+      </>)}
 
       <ConfirmDialog
         open={freeze}

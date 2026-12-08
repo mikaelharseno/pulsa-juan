@@ -8,8 +8,10 @@ import { PRODUCT_TILES } from 'pulsa-juan-common';
 import { KeyboardEvent, useEffect, useMemo, useState } from 'react';
 
 import { api, errMsg, fmtRp } from '../api';
-import { useRole } from '../auth/useSession';
+import { useCan } from '../auth/useSession';
+import { CsvColumn } from '../lib/exportCsv';
 import { PageHeader } from './common';
+import { ExportCsvButton } from './ExportCsvButton';
 import { SortableCell, useTableSort } from './sortableTable';
 
 // Shared sheet for "Harga Agen" and "Komisi" (meeting 19 Nov 2026).
@@ -21,7 +23,7 @@ export type PricingField = 'hargaAgen' | 'commission';
 
 interface Row {
   id: string; code: string; name: string; category: string; supplierName: string | null; isActive: boolean;
-  /** missing for a non-OWNER: the backend leaves the harga modal out */
+  /** Harga modal; missing for an admin without HARGA or PRODUCT, because the backend leaves it out */
   hargaBeli?: number; hargaAgen: number; commission: number;
   override: { hargaAgen: number | null; commission: number | null } | null;
   /** what the picked agent's upline earns on this product (null on "Semua agen") */
@@ -36,10 +38,10 @@ const groupOf = (category: string) => category.split('_')[0];
 const groupLabel = (g: string) => PRODUCT_TILES[g]?.label ?? g;
 
 export default function PricingGrid({ field, title, subtitle }: { field: PricingField; title: string; subtitle: string }) {
-  const role = useRole();
-  // prices, modal and margin are superadmin-only (meeting 5 Dec 2026); other admins only see the amounts
-  const canEdit = role === 'OWNER';
-  const showModalAndMargin = role === 'OWNER';
+  const isHarga = useCan('HARGA');
+  // editing prices and seeing harga modal and margin need the HARGA role (meeting 7 Dec 2026); other admins only see the amounts
+  const canEdit = isHarga;
+  const showModalAndMargin = isHarga;
   const qc = useQueryClient();
   const [agent, setAgent] = useState<AgentOption | null>(null);
   const [agentSearch, setAgentSearch] = useState('');
@@ -97,6 +99,22 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
   });
 
   const noun = field === 'hargaAgen' ? 'harga agen' : 'komisi';
+  // CSV columns follow the table: harga modal and margin only for roles that see them, the agent's special value only with an agent picked
+  const csvColumns: CsvColumn<Row>[] = [
+    { header: 'Kode', value: (r) => r.code },
+    { header: 'Nama', value: (r) => r.name },
+    { header: 'Kategori', value: (r) => r.category },
+    { header: 'Supplier', value: (r) => r.supplierName },
+    { header: 'Aktif', value: (r) => (r.isActive ? 'Ya' : 'Tidak') },
+    ...(showModalAndMargin ? [{ header: 'Harga modal', value: (r: Row) => r.hargaBeli }] : []),
+    { header: 'Harga agen (default)', value: (r) => r.hargaAgen },
+    { header: 'Komisi (default)', value: (r) => r.commission },
+    ...(agent ? [
+      { header: `${field === 'hargaAgen' ? 'Harga agen' : 'Komisi'} khusus ${agent.name}`, value: (r: Row) => special(r) },
+      { header: `${field === 'hargaAgen' ? 'Harga agen' : 'Komisi'} berlaku`, value: (r: Row) => effective(r) },
+    ] : []),
+    ...(showModalAndMargin ? [{ header: 'Margin', value: (r: Row) => marginOf(r) }] : []),
+  ];
   const specialCount = agent ? (sheet.data?.rows ?? []).filter((r) => special(r) !== null).length : 0;
   const allOnPageSelected = pageRows.length > 0 && pageRows.every((r) => selected.has(r.id));
   const toggleRow = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -105,7 +123,8 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
 
   return (
     <Box>
-      <PageHeader title={title} subtitle={subtitle} actions={
+      <PageHeader title={title} subtitle={subtitle} actions={<Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+        <ExportCsvButton name={field === 'hargaAgen' ? 'harga-agen' : 'komisi'} columns={csvColumns} rows={sorted} disabled={!sorted.length} />
         <Autocomplete
           sx={{ width: 320 }}
           size="small"
@@ -123,11 +142,11 @@ export default function PricingGrid({ field, title, subtitle }: { field: Pricing
             </li>
           )}
         />
-      } />
+      </Box>} />
 
       <Alert severity={agent && canEdit ? 'warning' : 'info'} sx={{ mb: 2 }}>
         {!canEdit
-          ? <>Hanya superadmin (OWNER) yang bisa mengubah {noun}. Halaman ini hanya untuk melihat{agent ? <> {noun} yang berlaku untuk <b>{agent.name}</b></> : ''}.</>
+          ? <>Hanya admin dengan peran HARGA yang bisa mengubah {noun}. Halaman ini hanya untuk melihat{agent ? <> {noun} yang berlaku untuk <b>{agent.name}</b></> : ''}.</>
           : agent
           ? <>Mengubah <b>{noun} spesial</b> untuk <b>{agent.name}</b>{field === 'commission' ? ' (yang ia terima saat mitranya membeli)' : ''}. Ketik angka di kolom <b>{field === 'hargaAgen' ? 'Harga spesial' : 'Komisi spesial'}</b> lalu klik <b>Simpan</b> (atau Enter); kosongkan lalu Simpan untuk kembali ke default. Baris kuning = spesial ({specialCount} produk).{field === 'hargaAgen' && <> Margin dikurangi komisi untuk upline-nya: {sheet.data?.upline ? <b>{sheet.data.upline.name}</b> : 'agen ini tanpa upline (komisi Rp 0)'}.</>}</>
           : <>Mengubah <b>{noun} default</b> yang berlaku untuk semua agen. Untuk satu produk: ketik angka di kolom <b>{field === 'hargaAgen' ? 'Harga default' : 'Komisi default'}</b> lalu klik <b>Simpan</b> (atau Enter). Banyak produk sekaligus: <b>Ubah massal</b>. {field === 'commission' ? 'Komisi dibayar ke pengajak (upline) per transaksi sukses, dari margin kita. ' : ''}{field === 'commission' ? <>Harga agen default juga bisa diubah di kolom <b>Harga agen</b>. </> : ''}Upload CSV detail produk berikutnya di Product Updater menimpa {noun} default yang tertulis di filenya.</>}

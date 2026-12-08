@@ -5,7 +5,26 @@ import { useNavigate } from 'react-router-dom';
 
 import { api, fmtDate, fmtRp } from '../api';
 import { PageHeader, StatusChip } from '../components/common';
+import { ExportCsvButton } from '../components/ExportCsvButton';
+import { CsvColumn, csvDate } from '../lib/exportCsv';
 import { SortableCell, useTableSort } from '../components/sortableTable';
+
+/** Tuple of every Daftar Agen CSV column. */
+const AGENT_CSV: CsvColumn<AgentRow>[] = [
+  { header: 'Nama', value: (r) => r.name },
+  { header: 'HP', value: (r) => r.phone },
+  { header: 'Email', value: (r) => r.email },
+  { header: 'NIK', value: (r) => r.nik },
+  { header: 'Status', value: (r) => r.status },
+  { header: 'Saldo', value: (r) => r.saldo },
+  { header: 'Hutang', value: (r) => r.hutang },
+  { header: 'Poin', value: (r) => r.poin },
+  { header: 'Saldo komisi', value: (r) => r.saldoKomisi },
+  { header: 'Kode referral', value: (r) => r.commisionUniqueId },
+  { header: 'Pengundang', value: (r) => r.referrer?.name },
+  { header: 'Login Google', value: (r) => (r.googleSub ? 'Ya' : '') },
+  { header: 'Bergabung', value: (r) => csvDate(r.joinedAt) },
+];
 
 export interface AgentRow {
   id: string; name: string; email: string | null; phone: string; nik: string | null; status: string; saldo: number; hutang: number; poin: number;
@@ -36,6 +55,7 @@ export default function AgentsPage() {
           <Select size="small" value={status} onChange={(e) => setStatus(e.target.value)}>
             <MenuItem value="ALL">Semua</MenuItem><MenuItem value="ACTIVE">Aktif</MenuItem><MenuItem value="DISABLED">Nonaktif</MenuItem><MenuItem value="NEEDS_COLLECTION">Butuh Ditagih</MenuItem>
           </Select>
+          <ExportCsvButton name="agen" columns={AGENT_CSV} rows={sorted} disabled={!sorted.length} />
         </>
       } />
       <Paper sx={{ overflowX: 'auto' }}>

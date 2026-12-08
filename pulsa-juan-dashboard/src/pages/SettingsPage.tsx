@@ -5,7 +5,7 @@ import { PROVIDERS } from 'pulsa-juan-common';
 import { useEffect, useState } from 'react';
 
 import { api, errMsg } from '../api';
-import { useRole } from '../auth/useSession';
+import { useCan } from '../auth/useSession';
 import { PageHeader } from '../components/common';
 import { IntegrationsCard } from '../components/IntegrationsCard';
 import { MediaDropZone } from '../components/DropZone';
@@ -18,7 +18,7 @@ interface Config {
 interface Prefix { id: string; prefix: string; provider: string; isActive: boolean }
 
 export default function SettingsPage() {
-  const role = useRole();
+  const isSuperadmin = useCan();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['admin-config'], queryFn: async () => (await api.get<Config>('/admin/config')).data });
   const [form, setForm] = useState<Config | null>(null);
@@ -28,9 +28,9 @@ export default function SettingsPage() {
   const [newPrefix, setNewPrefix] = useState({ prefix: '', provider: 'TELKOMSEL' });
   const addPrefix = useMutation({ mutationFn: async () => (await api.post('/admin/provider-prefixes', newPrefix)).data, onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-prefixes'] }); setNewPrefix({ prefix: '', provider: 'TELKOMSEL' }); } });
   const delPrefix = useMutation({ mutationFn: async (id: string) => api.delete(`/admin/provider-prefixes/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-prefixes'] }) });
-  const canEdit = role !== 'STAFF';
+  const canEdit = isSuperadmin;
   // bank accounts ("atas nama" = the PT name) and QRIS: superadmin only (meeting 5 Dec 2026)
-  const isOwner = role === 'OWNER';
+  const isOwner = isSuperadmin;
   if (!form) return null;
   const f = (k: keyof Config, editable = canEdit) => ({ value: String(form[k] ?? ''), onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value }), size: 'small' as const, fullWidth: true, disabled: !editable });
   const moveBanner = (i: number, d: number) => { const b = [...form.banners]; const j = i + d; if (j < 0 || j >= b.length) return; [b[i], b[j]] = [b[j], b[i]]; setForm({ ...form, banners: b }); };
@@ -44,7 +44,7 @@ export default function SettingsPage() {
         <Grid item xs={12} md={6}>
           <Paper sx={{ p: 2 }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>Rekening tujuan top up</Typography>
-            {!isOwner && <Alert severity="info" sx={{ mb: 1.5 }}>Hanya superadmin (OWNER) yang bisa mengubah rekening dan QRIS.</Alert>}
+            {!isOwner && <Alert severity="info" sx={{ mb: 1.5 }}>Hanya SUPERADMIN yang bisa mengubah rekening dan QRIS.</Alert>}
             <Grid container spacing={1.5}>
               <Grid item xs={6}><TextField label="No. rekening BRI" {...f('briAccountNumber', isOwner)} /></Grid>
               <Grid item xs={6}><TextField label="Atas nama (BRI)" {...f('briAccountName', isOwner)} /></Grid>

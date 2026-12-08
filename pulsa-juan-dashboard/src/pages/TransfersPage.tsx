@@ -4,8 +4,10 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { api, errMsg, fmtDate, fmtRp } from '../api';
-import { useRole } from '../auth/useSession';
+import { useCan } from '../auth/useSession';
 import { ConfirmDialog, PageHeader } from '../components/common';
+import { ExportCsvButton } from '../components/ExportCsvButton';
+import { CsvColumn, csvDate } from '../lib/exportCsv';
 
 interface AgentRef { id: string; name: string; phone: string }
 interface Transfer {
@@ -22,8 +24,25 @@ const STATUS: Record<Transfer['status'], { label: string; color: 'warning' | 'su
 };
 
 /** Saldo transfers between agents: agent self-service + admin drafts that an OWNER approves or reverses. */
+/** Tuple of every Transfer Saldo CSV column. */
+const TRANSFER_CSV: CsvColumn<Transfer>[] = [
+  { header: 'No', value: (t) => t.number },
+  { header: 'Waktu', value: (t) => csvDate(t.createdAt) },
+  { header: 'Dari', value: (t) => t.fromAgent.name },
+  { header: 'HP pengirim', value: (t) => t.fromAgent.phone },
+  { header: 'Ke', value: (t) => t.toAgent.name },
+  { header: 'HP penerima', value: (t) => t.toAgent.phone },
+  { header: 'Nominal', value: (t) => t.amount },
+  { header: 'Sumber', value: (t) => (t.source === 'AGENT' ? 'Agen' : 'Admin') },
+  { header: 'Status', value: (t) => STATUS[t.status].label },
+  { header: 'Catatan', value: (t) => t.note },
+  { header: 'Alasan', value: (t) => t.rejectReason ?? t.reverseReason },
+  { header: 'Disetujui', value: (t) => csvDate(t.approvedAt) },
+  { header: 'Dibatalkan', value: (t) => csvDate(t.reversedAt) },
+];
+
 export default function TransfersPage() {
-  const role = useRole();
+  const isFinance = useCan('FINANCE');
   const qc = useQueryClient();
   const [status, setStatus] = useState('ALL');
   const list = useQuery({ queryKey: ['admin-transfers', status], queryFn: async () => (await api.get<{ transfers: Transfer[] }>('/admin/transfers', { params: { status } })).data.transfers });
@@ -50,14 +69,15 @@ export default function TransfersPage() {
     <Box>
       <PageHeader
         title="Transfer Saldo"
-        subtitle="Transfer saldo antar agen. Agen mengirim sendiri dari aplikasi; admin membuat draf yang disetujui OWNER. OWNER bisa membatalkan transfer (kekurangan saldo penerima jadi hutang)."
+        subtitle="Transfer saldo antar agen. Agen mengirim sendiri dari aplikasi; admin FINANCE membuat draf lalu menyetujuinya, dan bisa membatalkan transfer (kekurangan saldo penerima jadi hutang)."
         actions={
           <>
             <Select size="small" value={status} onChange={(e) => setStatus(e.target.value)}>
               <MenuItem value="ALL">Semua status</MenuItem>
               {Object.entries(STATUS).map(([k, v]) => <MenuItem key={k} value={k}>{v.label}</MenuItem>)}
             </Select>
-            {role !== 'STAFF' && <Button variant="contained" onClick={() => setDraftOpen(true)}>Buat draf transfer</Button>}
+            <ExportCsvButton name="transfer-saldo" columns={TRANSFER_CSV} rows={list.data ?? []} disabled={!list.data?.length} />
+            {isFinance && <Button variant="contained" onClick={() => setDraftOpen(true)}>Buat draf transfer</Button>}
           </>
         }
       />
@@ -79,13 +99,13 @@ export default function TransfersPage() {
                 <TableCell><Chip size="small" label={STATUS[t.status].label} color={STATUS[t.status].color} /></TableCell>
                 <TableCell>{[t.note, t.rejectReason && `Ditolak: ${t.rejectReason}`, t.reverseReason && `Dibatalkan: ${t.reverseReason}`].filter(Boolean).join(' · ') || '-'}</TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  {role === 'OWNER' && t.status === 'DRAFT' && (
+                  {isFinance && t.status === 'DRAFT' && (
                     <>
                       <Button size="small" color="success" onClick={() => setAction({ t, kind: 'approve' })}>Setujui</Button>
                       <Button size="small" onClick={() => setAction({ t, kind: 'reject' })}>Tolak</Button>
                     </>
                   )}
-                  {role === 'OWNER' && t.status === 'DONE' && <Button size="small" color="error" onClick={() => setAction({ t, kind: 'reverse' })}>Batalkan</Button>}
+                  {isFinance && t.status === 'DONE' && <Button size="small" color="error" onClick={() => setAction({ t, kind: 'reverse' })}>Batalkan</Button>}
                 </TableCell>
               </TableRow>
             ))}

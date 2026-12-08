@@ -5,6 +5,8 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { api, errMsg, fmtDate } from '../api';
 import { PageHeader, StatusChip } from '../components/common';
+import { ExportCsvButton } from '../components/ExportCsvButton';
+import { CsvColumn, csvDate } from '../lib/exportCsv';
 import { SortableCell, useTableSort } from '../components/sortableTable';
 
 type Mode = 'AUTO' | 'MANUAL' | 'INACTIVE';
@@ -104,12 +106,30 @@ export default function IntegrationStatusPage() {
     mode: (r) => r.mode,
     health: (r) => (r.health ? r.health.lastAt : ''),
   });
+  // CSV of the Paket table after its filters; the tile column uses the tile label shown on screen
+  const packageCsv: CsvColumn<ProductRow>[] = [
+    { header: 'Kode', value: (p) => p.code },
+    { header: 'Nama', value: (p) => p.name },
+    { header: 'Kategori', value: (p) => p.category },
+    { header: 'Supplier', value: (p) => p.supplierName },
+    { header: 'Tile', value: (p) => tileLabel.get(p.tile) ?? p.tile },
+    { header: 'Kode produk OtomaX', value: (p) => p.supplierSku },
+    { header: 'Status', value: (p) => MODE_LABEL[p.mode] },
+    { header: 'Alasan', value: (p) => REASON_LABEL[p.reason] ?? p.reason },
+    { header: 'Order sukses', value: (p) => p.health?.success ?? 0 },
+    { header: 'Order gagal', value: (p) => p.health?.failed ?? 0 },
+    { header: 'Order menunggu', value: (p) => p.health?.pending ?? 0 },
+    { header: 'Status terakhir', value: (p) => p.health?.lastStatus },
+    { header: 'Waktu terakhir', value: (p) => csvDate(p.health?.lastAt) },
+  ];
   const pageRows = sorted.slice(page * perPage, page * perPage + perPage);
   const setFilter = (fn: () => void) => { fn(); setPage(0); };
 
   return (
     <Box>
-      <PageHeader title="Status Integrasi" subtitle="Per produk: diproses otomatis lewat OtomaX, atau manual oleh admin — dan alasannya." />
+      <PageHeader title="Status Integrasi" subtitle="Per produk: diproses otomatis lewat OtomaX, atau manual oleh admin — dan alasannya." actions={
+        <ExportCsvButton name="status-integrasi-paket" columns={packageCsv} rows={sorted} disabled={!sorted.length} />
+      } />
       {q.isError && <Alert severity="error" sx={{ mb: 2 }}>{errMsg(q.error)}</Alert>}
       {q.isLoading && <LinearProgress />}
       {d && (

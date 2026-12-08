@@ -4,8 +4,10 @@ import { PROVIDERS } from 'pulsa-juan-common';
 import { useState } from 'react';
 
 import { api, errMsg, fmtRp } from '../api';
-import { useRole } from '../auth/useSession';
+import { useCan } from '../auth/useSession';
 import { ConfirmDialog, PageHeader } from '../components/common';
+import { ExportCsvButton } from '../components/ExportCsvButton';
+import { CsvColumn } from '../lib/exportCsv';
 import { MediaDropZone } from '../components/DropZone';
 import { SortableCell, useTableSort } from '../components/sortableTable';
 
@@ -13,10 +15,25 @@ export interface Pkg {
   id: string; code: string; name: string; description: string | null; category: string; provider: string | null; hargaAgen: number; hargaBeli: number;
   imageUrl: string | null; supplierName: string | null; supplierSku: string | null; isActive: boolean; sortOrder: number;
 }
+/** Tuple of every Paket CSV column, in table order plus the description. */
+const PACKAGE_CSV: CsvColumn<Pkg>[] = [
+  { header: 'Kode', value: (p) => p.code },
+  { header: 'Nama', value: (p) => p.name },
+  { header: 'Kategori', value: (p) => p.category },
+  { header: 'Operator', value: (p) => p.provider },
+  { header: 'Harga agen', value: (p) => p.hargaAgen },
+  { header: 'Harga modal', value: (p) => p.hargaBeli },
+  { header: 'Supplier', value: (p) => p.supplierName },
+  { header: 'Kode produk OtomaX', value: (p) => p.supplierSku },
+  { header: 'Urutan', value: (p) => p.sortOrder },
+  { header: 'Aktif', value: (p) => (p.isActive ? 'Ya' : 'Tidak') },
+  { header: 'Deskripsi', value: (p) => p.description },
+];
 const EMPTY: Partial<Pkg> = { code: '', name: '', category: '', provider: null, hargaAgen: 0, hargaBeli: 0, imageUrl: null, supplierSku: '', supplierName: '', isActive: true, sortOrder: 0 };
 
 export default function PackagesPage() {
-  const role = useRole();
+  const canDelete = useCan();
+  const canEditPackages = useCan('PRODUCT');
   const qc = useQueryClient();
   const [category, setCategory] = useState('');
   const [q, setQ] = useState('');
@@ -39,7 +56,7 @@ export default function PackagesPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [csv, setCsv] = useState('');
   const importM = useMutation({ mutationFn: async () => (await api.post<{ imported: number; errors: string[] }>('/admin/packages/import', { csv })).data, onSuccess: refresh });
-  const canEdit = role !== 'STAFF';
+  const canEdit = canEditPackages;
 
   return (
     <Box>
@@ -50,6 +67,7 @@ export default function PackagesPage() {
             <MenuItem value="">Semua kategori</MenuItem>
             {(cats.data ?? []).map((c) => <MenuItem key={c.category} value={c.category}>{c.category} ({c.count})</MenuItem>)}
           </Select>
+          <ExportCsvButton name={category ? `paket-${category}` : 'paket'} columns={PACKAGE_CSV} rows={sorted} disabled={!sorted.length} />
           {canEdit && <Button variant="outlined" onClick={() => { setImportOpen(true); importM.reset(); }}>Impor CSV</Button>}
           {canEdit && <Button variant="contained" onClick={() => setEdit({ ...EMPTY, category })}>Tambah paket</Button>}
         </>
@@ -84,7 +102,7 @@ export default function PackagesPage() {
                 <TableCell><Switch size="small" checked={p.isActive} disabled={!canEdit} onChange={() => toggle.mutate(p)} /></TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {canEdit && <Button size="small" onClick={() => setEdit(p)}>Edit</Button>}
-                  {role === 'OWNER' && <Button size="small" color="error" onClick={() => window.confirm(`Hapus paket ${p.code}?`) && del.mutate(p.id)}>Hapus</Button>}
+                  {canDelete && <Button size="small" color="error" onClick={() => window.confirm(`Hapus paket ${p.code}?`) && del.mutate(p.id)}>Hapus</Button>}
                 </TableCell>
               </TableRow>
             ))}

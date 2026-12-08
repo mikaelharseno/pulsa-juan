@@ -5,17 +5,37 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { api, errMsg, fmtDate } from '../api';
-import { useRole } from '../auth/useSession';
+import { useCan } from '../auth/useSession';
 import { ConfirmDialog, PageHeader } from '../components/common';
+import { ExportCsvButton } from '../components/ExportCsvButton';
+import { CsvColumn, csvDate } from '../lib/exportCsv';
 import { MediaDropZone } from '../components/DropZone';
 import { ServiceTile } from '../components/BuiltinIcon';
 import { BUILTIN_PREFIX, ICON_KEYS, ICONS, PackageKind } from 'pulsa-juan-common';
 
 export interface SegmentRow {
   id: string; slug: string; label: string; iconUrl: string | null; groupLabel: string | null; badge: string | null; sortOrder: number; isActive: boolean;
-  maintenanceMessage: string | null; requiresVerification?: boolean; routeByOperator?: boolean; openKind?: PackageKind | null; draftUpdatedAt: string | null; publishedVersionId: string | null; publishedVersion: { id: string; version: number; publishedAt: string } | null;
+  maintenanceMessage: string | null; requiresVerification?: boolean; routeByOperator?: boolean; openKind?: PackageKind | null; nameCheckBillerId?: string | null; draftUpdatedAt: string | null; publishedVersionId: string | null; publishedVersion: { id: string; version: number; publishedAt: string } | null;
 }
 const EMPTY: Partial<SegmentRow> = { slug: '', label: '', iconUrl: null, groupLabel: 'Pulsa & Data', badge: null, isActive: false, maintenanceMessage: null };
+
+/** Type for a biller row as the "Cek nama sebelum beli" picker reads it from GET /admin/billers. */
+interface BillerOption { id: string; name: string; kind: 'BILL' | 'NAME'; checkCode: string; usable?: boolean }
+
+/** Tuple of every Segmen & Alur CSV column. */
+const SEGMENT_CSV: CsvColumn<SegmentRow>[] = [
+  { header: 'Urutan', value: (s) => s.sortOrder },
+  { header: 'Label', value: (s) => s.label },
+  { header: 'Slug', value: (s) => s.slug },
+  { header: 'Grup', value: (s) => s.groupLabel },
+  { header: 'Badge', value: (s) => s.badge },
+  { header: 'Aktif', value: (s) => (s.isActive ? 'Ya' : 'Tidak') },
+  { header: 'Layanan Plus', value: (s) => (s.requiresVerification ? 'Ya' : 'Tidak') },
+  { header: 'Pesan maintenance', value: (s) => s.maintenanceMessage },
+  { header: 'Versi', value: (s) => s.publishedVersion?.version },
+  { header: 'Dipublikasi', value: (s) => csvDate(s.publishedVersion?.publishedAt) },
+  { header: 'Draf belum dipublikasi', value: (s) => (hasUnpublishedDraft(s) ? 'Ya' : 'Tidak') },
+];
 
 export function hasUnpublishedDraft(s: SegmentRow) {
   if (!s.draftUpdatedAt) return false;
@@ -24,15 +44,18 @@ export function hasUnpublishedDraft(s: SegmentRow) {
 }
 
 export default function SegmentsPage() {
-  const role = useRole();
+  const canDelete = useCan();
+  const canEditSegments = useCan('PRODUCT');
   const qc = useQueryClient();
   const nav = useNavigate();
   const q = useQuery({ queryKey: ['admin-segments'], queryFn: async () => (await api.get<{ segments: SegmentRow[] }>('/admin/segments')).data.segments });
   const refresh = () => qc.invalidateQueries({ queryKey: ['admin-segments'] });
+  const billers = useQuery({ queryKey: ['admin-billers'], queryFn: async () => (await api.get<BillerOption[]>('/admin/billers')).data });
+  const nameBillers = (billers.data ?? []).filter((b) => b.kind === 'NAME');
   const [edit, setEdit] = useState<Partial<SegmentRow> | null>(null);
   const save = useMutation({
     mutationFn: async (s: Partial<SegmentRow>) => {
-      const body = { slug: s.slug, label: s.label, iconUrl: s.iconUrl || null, groupLabel: s.groupLabel || null, badge: s.badge || null, isActive: s.isActive, maintenanceMessage: s.maintenanceMessage || null, requiresVerification: !!s.requiresVerification, routeByOperator: !!s.routeByOperator, openKind: s.routeByOperator ? s.openKind ?? null : null };
+      const body = { slug: s.slug, label: s.label, iconUrl: s.iconUrl || null, groupLabel: s.groupLabel || null, badge: s.badge || null, isActive: s.isActive, maintenanceMessage: s.maintenanceMessage || null, requiresVerification: !!s.requiresVerification, routeByOperator: !!s.routeByOperator, openKind: s.routeByOperator ? s.openKind ?? null : null, nameCheckBillerId: s.nameCheckBillerId || null };
       return s.id ? (await api.put(`/admin/segments/${s.id}`, body)).data : (await api.post('/admin/segments', body)).data;
     },
     onSuccess: (data: SegmentRow, vars) => { refresh(); setEdit(null); if (!vars.id) nav(`/segments/${data.id}/tree`); },
@@ -43,13 +66,16 @@ export default function SegmentsPage() {
   const [dupForm, setDupForm] = useState({ newSlug: '', newLabel: '' });
   const dupM = useMutation({ mutationFn: async () => (await api.post(`/admin/segments/${dup!.id}/duplicate`, dupForm)).data, onSuccess: () => { refresh(); setDup(null); } });
   const del = useMutation({ mutationFn: async (id: string) => api.delete(`/admin/segments/${id}`), onSuccess: refresh });
-  const canEdit = role !== 'STAFF';
+  const canEdit = canEditSegments;
   const rows = q.data ?? [];
   const move = (i: number, d: number) => { const ids = rows.map((r) => r.id); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; reorder.mutate(ids); };
 
   return (
     <Box>
-      <PageHeader title="Segmen & Alur" subtitle="Ikon di beranda aplikasi agen. Setiap segmen punya alur (segmentDisplayTree) yang bisa diedit secara visual." actions={canEdit && <Button variant="contained" onClick={() => setEdit({ ...EMPTY })}>Tambah segmen</Button>} />
+      <PageHeader title="Segmen & Alur" subtitle="Ikon di beranda aplikasi agen. Setiap segmen punya alur (segmentDisplayTree) yang bisa diedit secara visual." actions={<>
+        <ExportCsvButton name="segmen" columns={SEGMENT_CSV} rows={rows} disabled={!rows.length} />
+        {canEdit && <Button variant="contained" onClick={() => setEdit({ ...EMPTY })}>Tambah segmen</Button>}
+      </>} />
       <Paper sx={{ overflowX: 'auto' }}>
         <Table size="small">
           <TableHead><TableRow><TableCell>Urutan</TableCell><TableCell>Ikon</TableCell><TableCell>Label</TableCell><TableCell>Slug</TableCell><TableCell>Grup</TableCell><TableCell>Badge</TableCell><TableCell>Aktif</TableCell><TableCell>Versi</TableCell><TableCell>Draf</TableCell><TableCell /></TableRow></TableHead>
@@ -61,7 +87,7 @@ export default function SegmentsPage() {
                   <IconButton size="small" disabled={!canEdit || i === rows.length - 1} onClick={() => move(i, 1)}><ArrowDownward fontSize="inherit" /></IconButton>
                 </TableCell>
                 <TableCell><ServiceTile iconUrl={s.iconUrl} slug={s.slug} px={40} /></TableCell>
-                <TableCell><b>{s.label}</b>{s.maintenanceMessage && <Chip size="small" color="warning" label="maintenance" sx={{ ml: 1 }} />}{s.requiresVerification && <Chip size="small" color="secondary" label="PLUS" sx={{ ml: 1 }} />}{s.routeByOperator && <Chip size="small" color="info" label="ke tile operator" sx={{ ml: 1 }} />}</TableCell>
+                <TableCell><b>{s.label}</b>{s.maintenanceMessage && <Chip size="small" color="warning" label="maintenance" sx={{ ml: 1 }} />}{s.requiresVerification && <Chip size="small" color="secondary" label="PLUS" sx={{ ml: 1 }} />}{s.routeByOperator && <Chip size="small" color="info" label="ke tile operator" sx={{ ml: 1 }} />}{s.nameCheckBillerId && <Chip size="small" color="success" variant="outlined" label="cek nama" sx={{ ml: 1 }} />}</TableCell>
                 <TableCell><code>{s.slug}</code></TableCell>
                 <TableCell>{s.groupLabel ?? '-'}</TableCell>
                 <TableCell>{s.badge ?? '-'}</TableCell>
@@ -72,7 +98,7 @@ export default function SegmentsPage() {
                   <Button size="small" variant="outlined" onClick={() => nav(`/segments/${s.id}/tree`)}>Edit alur</Button>
                   {canEdit && <Button size="small" onClick={() => setEdit(s)} sx={{ ml: 1 }}>Edit</Button>}
                   {canEdit && <Button size="small" onClick={() => { setDup(s); setDupForm({ newSlug: s.slug + '-copy', newLabel: s.label + ' (salinan)' }); }} sx={{ ml: 1 }}>Duplikat</Button>}
-                  {role === 'OWNER' && <Button size="small" color="error" onClick={() => window.confirm(`Hapus segmen ${s.label}?`) && del.mutate(s.id)} sx={{ ml: 1 }}>Hapus</Button>}
+                  {canDelete && <Button size="small" color="error" onClick={() => window.confirm(`Hapus segmen ${s.label}?`) && del.mutate(s.id)} sx={{ ml: 1 }}>Hapus</Button>}
                 </TableCell>
               </TableRow>
             ))}
@@ -102,6 +128,13 @@ export default function SegmentsPage() {
                   <Typography variant="caption" color="text.secondary">kategori dengan JENIS ini (dari daftar harga di Product Updater) langsung terpilih</Typography>
                 </Box>
               )}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, my: 1 }}>
+                <TextField select size="small" label="Cek nama sebelum beli" value={edit.nameCheckBillerId ?? ''} onChange={(e) => setEdit({ ...edit, nameCheckBillerId: e.target.value || null })} sx={{ minWidth: 260 }} InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }}>
+                  <MenuItem value="">Tanpa cek nama</MenuItem>
+                  {nameBillers.map((b) => <MenuItem key={b.id} value={b.id}>{b.name} ({b.checkCode || 'kode cek kosong'}){b.usable ? '' : ' · belum siap'}</MenuItem>)}
+                </TextField>
+                <Typography variant="caption" color="text.secondary">Aplikasi 1.6.0+ menampilkan nama pemilik nomor ("Apakah ini benar?") sebelum Konfirmasi. Biller jenis Cek nama diatur di Tagihan & Cek Nama; yang belum siap dilewati.</Typography>
+              </Box>
               <FormControlLabel control={<Checkbox checked={!!edit.requiresVerification} onChange={(e) => setEdit({ ...edit, requiresVerification: e.target.checked })} />} label="Layanan Plus: hanya agen dengan identitas terverifikasi (untuk produk seperti uang tunai, mis. top up e-wallet)" />
             </Box>
             <Box sx={{ gridColumn: '1 / -1' }}>
