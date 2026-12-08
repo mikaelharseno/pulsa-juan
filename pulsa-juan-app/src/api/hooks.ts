@@ -100,6 +100,18 @@ export function useTopUps() {
   return useQuery({ queryKey: keys.topups, queryFn: async () => (await get<{ topUps: TopUpOrder[] }>('/agent/topups')).topUps });
 }
 
+/** Riwayat Top Up: the agent's top-ups between two WIB days (YYYY-MM-DD, both optional), newest first, 30 per page. */
+export function useTopUpHistory(from?: string, to?: string) {
+  const pageSize = 30;
+  return useInfiniteQuery({
+    queryKey: [...keys.topups, 'history', from ?? '', to ?? ''],
+    queryFn: async ({ pageParam }) => (await get<{ topUps: TopUpOrder[] }>('/agent/topups', { from, to, page: pageParam, pageSize })).topUps,
+    initialPageParam: 1,
+    // the endpoint returns no total, so a short page means it was the last one
+    getNextPageParam: (last, all) => (last.length < pageSize ? undefined : all.length + 1),
+  });
+}
+
 export function useTopUp(id: string) {
   return useQuery({ queryKey: keys.topup(id), queryFn: () => get<TopUpOrder>(`/agent/topups/${id}`) });
 }

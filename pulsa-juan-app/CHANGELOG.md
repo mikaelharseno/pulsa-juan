@@ -5,6 +5,12 @@ isi berupa poin `- ` yang ditampilkan di landing page (Riwayat versi), jadi tuli
 Sebelum rilis: naikkan `expo.version` dan `expo.android.versionCode` di `app.json`, tambah bagian
 baru di sini, commit, lalu `npm run release:android`.
 
+## 1.6.0 (versionCode 13) — 2026-12-08
+- Top up DANA, GoPay dan ShopeePay: nama pemilik akun ditampilkan sebelum Konfirmasi ("Apakah ini benar?"), jadi saldo tidak salah kirim. Nomor yang tidak terdaftar langsung ketahuan
+- Nama pemilik akun juga tampil di Konfirmasi dan di halaman hasil transaksi
+- Riwayat Top Up kini bisa difilter tanggal (Dari / Sampai) dan memuat top up lama saat digulir
+- Kolom kode referral tidak lagi berubah-ubah saat diketik; huruf besar dirapikan setelah selesai mengetik
+
 ## 1.5.1 (versionCode 12) — 2026-12-07
 - Transaksi yang belum selesai setelah beberapa detik kini tampil "Menunggu Proses" dengan ikon jam oranye: saldo belum dikembalikan dan tim kami sedang mengeceknya, silakan hubungi CS untuk menanyakan statusnya
 - Status "Menunggu Proses" juga tampil di daftar Transaksi

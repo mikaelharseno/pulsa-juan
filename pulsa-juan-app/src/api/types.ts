@@ -153,7 +153,10 @@ export interface AgentConfig {
 }
 
 export interface TreeResponse {
-  segment: { id: string; slug: string; label: string; iconUrl: string | null; maintenanceMessage: string | null; requiresVerification?: boolean };
+  segment: { id: string; slug: string; label: string; iconUrl: string | null; maintenanceMessage: string | null; requiresVerification?: boolean;
+    /** set when the tile checks the account holder's name before Konfirmasi (1.6.0+), e.g. DANA; null when off */
+    nameCheck?: { label: string } | null;
+  };
   treeVersion: number;
   treeVersionId: string;
   tree: SegmentTree;
@@ -192,6 +195,8 @@ export interface Transaction {
   summary: ConfirmationRow[];
   phoneNumber: string | null;
   customerId: string | null;
+  /** account holder's name from the name check before the order (e-wallet tiles, 1.6.0+) */
+  customerName?: string | null;
   amountBase: number;
   adminFee: number;
   markupTotal: number;
@@ -277,4 +282,14 @@ export interface SavedSellPrice {
   hargaAgen: number;
   sellPrice: number;
   updatedAt: string;
+}
+
+/** Result of a name check (CEKDANA etc.): the account holder's name when READY, else a message for the agent. */
+export interface NameCheck {
+  checkId: string;
+  status: 'PENDING' | 'READY' | 'NOT_PAYABLE' | 'FAILED' | 'USED' | 'EXPIRED';
+  customerId: string;
+  customerName?: string;
+  expiresAt?: string;
+  message?: string;
 }

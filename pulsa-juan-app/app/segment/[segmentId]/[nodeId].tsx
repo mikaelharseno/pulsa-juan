@@ -4,6 +4,7 @@ import React, { useCallback, useEffect } from 'react';
 
 import { useAgentConfig, useTree } from '../../../src/api/hooks';
 import { ErrorView, Loading, Screen } from '../../../src/components/ui';
+import { confirmRoute } from '../../../src/flow/confirmRoute';
 import { useFlowSession, useFlowStore } from '../../../src/flow/useFlowStore';
 import { NODE_RENDERERS, UnsupportedNodeScreen } from '../../../src/nodes';
 
@@ -41,7 +42,7 @@ export default function NodeScreen() {
   const onComplete = (step: FlowStep) => {
     commit(segmentId, step);
     const next = resolveNext(node, step, { prefixes, packages: data.packages });
-    router.push(next ? `/segment/${segmentId}/${next}` : `/segment/${segmentId}/confirm`);
+    router.push(next ? `/segment/${segmentId}/${next}` : confirmRoute(segmentId, data.segment));
   };
 
   return (

@@ -55,6 +55,7 @@ export default function ResultScreen() {
         <Card style={{ marginBottom: 12 }}>
           <KeyValue label="No. transaksi" value={'#' + t.trxNumber} />
           <KeyValue label="Layanan" value={t.segmentLabel} />
+          {t.customerName ? <KeyValue label="Nama pemilik" value={t.customerName} /> : null}
           {t.summary.map((r, i) => (
             <KeyValue key={i} label={r.label} value={r.value} />
           ))}

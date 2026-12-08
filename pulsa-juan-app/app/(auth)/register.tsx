@@ -9,6 +9,7 @@ import { AuthShell, AuthShellHandle, OrDivider } from '../../src/auth/AuthShell'
 import { GOOGLE_CONFIGURED, GoogleButton } from '../../src/auth/GoogleButton';
 import { useAuth } from '../../src/auth/useAuth';
 import { DomicilePicker, domicileInput, EMPTY_DOMICILE } from '../../src/components/DomicilePicker';
+import { normalizeReferralCode } from '../../src/components/ReferrerForm';
 import { Button, CodeInput, Field } from '../../src/components/ui';
 import { colors, font } from '../../src/theme';
 
@@ -36,7 +37,7 @@ export default function RegisterScreen() {
     name: pendingGoogle?.name ?? '',
     email: '',
     password: '',
-    referralCode: (ref ?? '').toUpperCase(),
+    referralCode: normalizeReferralCode(ref ?? ''),
   });
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
@@ -93,7 +94,7 @@ export default function RegisterScreen() {
         domicile: domicileInput(domicile) ?? undefined,
         email: pendingGoogle ? undefined : form.email.trim() || undefined,
         password: form.password || undefined,
-        referralCode: form.referralCode || undefined,
+        referralCode: normalizeReferralCode(form.referralCode) || undefined,
       });
       setPendingGoogle(null);
       setAskReferrer(!form.referralCode);
@@ -143,7 +144,7 @@ export default function RegisterScreen() {
       <View {...at('password')}>
         <Field label="Password (opsional)" password inputRef={passwordInput} value={form.password} onChangeText={set('password')} placeholder="untuk masuk dengan nomor HP / email" error={errors.password} testID="reg-password" />
       </View>
-      <Field label="Kode referral (opsional)" value={form.referralCode} onChangeText={(v) => set('referralCode')(v.toUpperCase())} autoCapitalize="characters" autoCorrect={false} placeholder="Kode dari mitra pengundang" testID="reg-referral" />
+      <Field label="Kode referral (opsional)" value={form.referralCode} onChangeText={set('referralCode')} onBlur={() => setForm((f) => ({ ...f, referralCode: normalizeReferralCode(f.referralCode) }))} autoCapitalize="characters" autoCorrect={false} placeholder="Kode dari mitra pengundang" testID="reg-referral" />
       <View {...at('pin')}>
         <CodeInput label="Buat PIN (6 angka)" required secure value={pin} onChange={setPin} error={errors.pin} testID="reg-pin" />
       </View>

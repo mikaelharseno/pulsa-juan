@@ -148,9 +148,9 @@ export function Field({
           ref={inputRef}
           placeholderTextColor={colors.subtle}
           style={styles.input}
+          {...props}
           onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
           onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
-          {...props}
           {...(password ? { secureTextEntry: !shown, autoCapitalize: 'none' as const, autoCorrect: false } : {})}
         />
         {password ? (

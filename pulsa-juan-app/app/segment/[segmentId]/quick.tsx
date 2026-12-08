@@ -19,6 +19,7 @@ import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, ScrollVi
 import { useAgentConfig, useTree } from '../../../src/api/hooks';
 import { Chip, Empty, ErrorView, Field, ListRow, Loading, Screen } from '../../../src/components/ui';
 import { compactChoices } from '../../../src/flow/compact';
+import { confirmRoute } from '../../../src/flow/confirmRoute';
 import { useFlowStore } from '../../../src/flow/useFlowStore';
 import { ServiceTile } from '../../../src/icons/ServiceIcon';
 import { colors, font } from '../../../src/theme';
@@ -121,7 +122,7 @@ export default function QuickPickScreen() {
     steps.push(...selected!.path);
     steps.push({ nodeId: selected!.list.id, type: 'PackagesList', packageId });
     steps.forEach((s) => commit(segmentId, s));
-    router.push(`/segment/${segmentId}/confirm`);
+    router.push(confirmRoute(segmentId, data.segment));
   };
 
   return (

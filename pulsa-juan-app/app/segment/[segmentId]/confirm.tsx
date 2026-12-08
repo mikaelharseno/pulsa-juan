@@ -15,7 +15,8 @@ import { useFlowSession, useFlowStore } from '../../../src/flow/useFlowStore';
 import { colors, font } from '../../../src/theme';
 
 export default function ConfirmScreen() {
-  const { segmentId } = useLocalSearchParams<{ segmentId: string }>();
+  // nameCheckId / customerName: from the "Cek nama" page on a tile with a name check (1.6.0+)
+  const { segmentId, nameCheckId, customerName } = useLocalSearchParams<{ segmentId: string; nameCheckId?: string; customerName?: string }>();
   const router = useRouter();
   const tree = useTree(segmentId);
   const config = useAgentConfig();
@@ -36,7 +37,7 @@ export default function ConfirmScreen() {
 
   const submit = useMutation({
     mutationFn: async ({ clientTotal, pin, sellPrice }: { clientTotal: number; pin: string; sellPrice?: number }) => {
-      const body = { segmentId, treeVersion: session!.treeVersion, steps: session!.steps, clientTotal, idempotencyKey, pin, sellPrice };
+      const body = { segmentId, treeVersion: session!.treeVersion, steps: session!.steps, clientTotal, idempotencyKey, pin, sellPrice, nameCheckId };
       setLost(false);
       // a dropped connection must never look like a failed sale: the same key returns the order if it was made
       for (let attempt = 0; ; attempt++) {
@@ -107,6 +108,8 @@ export default function ConfirmScreen() {
   const saldo = me.data?.saldo ?? 0;
   const enough = saldo >= total;
   const pinError = submit.error instanceof ApiError && submit.error.code === 'PIN_INVALID' ? submit.error.message + (typeof submit.error.extra.attemptsLeft === 'number' ? ` (sisa ${submit.error.extra.attemptsLeft} kali)` : '') : null;
+  // the name check is used, expired or for another number (or missing): the agent checks the name again
+  const nameCheckFailed = submit.error instanceof ApiError && ['NAME_CHECK_REQUIRED', 'NAME_CHECK_INVALID', 'NAME_CHECK_STALE'].includes(submit.error.code ?? '');
   const errorMsg = submit.error instanceof ApiError && submit.error.code !== 'PRICE_CHANGED' && submit.error.code !== 'PIN_INVALID' ? submit.error.message : null;
 
   return (
@@ -117,6 +120,7 @@ export default function ConfirmScreen() {
           {view.rows!.map((r, i) => (
             <KeyValue key={i} label={r.label} value={r.value} />
           ))}
+          {customerName ? <KeyValue label="Nama pemilik" value={customerName} bold /> : null}
         </Card>
         <Card style={{ marginBottom: 12 }}>
           <KeyValue label="Harga" value={formatRp(view.price!.amountBase)} />
@@ -154,6 +158,7 @@ export default function ConfirmScreen() {
             </View>
           </Card>
         ) : errorMsg ? <Text style={{ color: colors.danger, marginBottom: 8 }}>{errorMsg}</Text> : null}
+        {nameCheckFailed ? <Button title="Cek nama ulang" variant="outline" style={{ marginBottom: 10 }} onPress={() => router.replace(`/segment/${segmentId}/name-check`)} /> : null}
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {!enough ? <Button title="Isi Saldo" variant="outline" style={{ flex: 1 }} onPress={() => router.push('/topup/amount')} /> : null}
           <Button title="Bayar" style={{ flex: 1 }} disabled={!enough} loading={submit.isPending && !pinOpen} onPress={() => { submit.reset(); setPinOpen(true); }} />
