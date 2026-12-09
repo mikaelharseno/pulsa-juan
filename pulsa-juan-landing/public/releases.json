@@ -1,6 +1,22 @@
 {
-  "latest": "1.5.1",
+  "latest": "1.6.0",
   "releases": [
+    {
+      "version": "1.6.0",
+      "versionCode": 13,
+      "date": "2026-12-08",
+      "file": "/download/pulsa-juan-1.6.0.apk",
+      "sizeBytes": 198045827,
+      "sha256": "2d7c7b2cebfe95b079a305fef7970430adbd4dce42e011c823600dc066f624c0",
+      "gitCommit": "190520ed3caae60907780331ae5f04cafe35c52c",
+      "easBuildId": "b0db9ccb-2051-4580-a44a-0b4acf2ada7d",
+      "notes": [
+        "Top up DANA, GoPay dan ShopeePay: nama pemilik akun ditampilkan sebelum Konfirmasi (\"Apakah ini benar?\"), jadi saldo tidak salah kirim. Nomor yang tidak terdaftar langsung ketahuan",
+        "Nama pemilik akun juga tampil di Konfirmasi dan di halaman hasil transaksi",
+        "Riwayat Top Up kini bisa difilter tanggal (Dari / Sampai) dan memuat top up lama saat digulir",
+        "Kolom kode referral tidak lagi berubah-ubah saat diketik; huruf besar dirapikan setelah selesai mengetik"
+      ]
+    },
     {
       "version": "1.5.1",
       "versionCode": 12,
