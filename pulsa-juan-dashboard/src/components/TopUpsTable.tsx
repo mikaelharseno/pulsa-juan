@@ -31,6 +31,9 @@ interface TopUp {
   createdAt: string;
   expiresAt: string;
   agent: { id: string; name: string; phone: string | null; email: string | null };
+  /** admin who confirmed or rejected the top-up */
+  decidedBy?: { id: string; name: string; email: string } | null;
+  updatedAt?: string;
 }
 
 interface TopUpPage {
@@ -58,8 +61,14 @@ const TOPUP_CSV: CsvColumn<TopUp>[] = [
   { header: 'Dibayar', value: (t) => csvDate(t.paidAt) },
   { header: 'Dibuat', value: (t) => csvDate(t.createdAt) },
   { header: 'Alasan tolak', value: (t) => t.rejectReason },
+  { header: 'Diproses oleh', value: (t) => decidedByText(t) },
   { header: 'Bukti', value: (t) => t.proofImageUrl },
 ];
+
+/** Name and email of the admin who confirmed or rejected a top-up, or an empty string while it is still open. */
+function decidedByText(t: TopUp) {
+  return t.decidedBy ? `${t.decidedBy.name} (${t.decidedBy.email})` : '';
+}
 
 /**
  * Saldo top-up requests with manual confirmation. The agent is credited the
@@ -71,7 +80,6 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
   const [applied, setApplied] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
   const qc = useQueryClient();
-  const isSuperadmin = useCan();
   const canAct = useCan('TOPUP');
   const filters = { status, search: applied || undefined, agentId, from: range.from || undefined, to: range.to || undefined };
   const exportAll = () =>
@@ -165,6 +173,7 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
               <TableCell>Klaim bayar</TableCell>
               <TableCell>Dibuat</TableCell>
               <TableCell>Bukti</TableCell>
+              <TableCell>Diproses oleh</TableCell>
               <TableCell align="right">Aksi</TableCell>
             </TableRow>
           </TableHead>
@@ -218,6 +227,19 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
                     '-'
                   )}
                 </TableCell>
+                <TableCell>
+                  {t.decidedBy ? (
+                    <>
+                      {t.decidedBy.name}
+                      <br />
+                      <Typography variant="caption" color="text.secondary">
+                        {t.status === 'PAID' ? `dibayar ${fmtDate(t.paidAt)}` : t.status === 'REJECTED' ? `ditolak ${fmtDate(t.updatedAt ?? null)}` : ''}
+                      </Typography>
+                    </>
+                  ) : (
+                    '-'
+                  )}
+                </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {canAct && (t.status === 'PENDING' || t.status === 'CLAIMED') && (
                     <>
@@ -235,7 +257,7 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
             ))}
             {q.isSuccess && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={showAgent ? 11 : 10} align="center" sx={{ color: 'text.secondary', py: 4 }}>
+                <TableCell colSpan={showAgent ? 12 : 11} align="center" sx={{ color: 'text.secondary', py: 4 }}>
                   Tidak ada top up
                 </TableCell>
               </TableRow>
@@ -285,7 +307,7 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
             ) : (
               <FileDropZone accept={PROOF_ACCEPT} onFiles={(f) => setFile(f[0] ?? null)} label="Tarik & letakkan screenshot mutasi bank (JPG/PNG), atau klik untuk pilih" />
             )}
-            {isSuperadmin && (
+            {canAct && (
               <FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={credit} onChange={(e) => setCredit(e.target.checked)} />} label="Konfirmasi sebagai kredit (hutang) — tanpa bukti transfer" />
             )}
           </>

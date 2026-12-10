@@ -9,8 +9,8 @@ export type AdminRoleName = 'SUPERADMIN' | 'TOPUP' | 'FINANCE' | 'PRODUCT' | 'HA
 /** Tuple of every dashboard role with the label Kelola Admin shows for it. */
 export const ADMIN_ROLES: { role: AdminRoleName; label: string; hint: string }[] = [
   { role: 'SUPERADMIN', label: 'Superadmin', hint: 'Semua halaman, Pengaturan, Kelola Admin' },
-  { role: 'TOPUP', label: 'Top Up', hint: 'Top Up Saldo dan Order Isi Pulsa' },
-  { role: 'FINANCE', label: 'Finance', hint: 'Transfer Saldo, Referral, saldo agen, Verifikasi' },
+  { role: 'TOPUP', label: 'Top Up', hint: 'Top Up Saldo (termasuk kredit/hutang), Bayar hutang, Order Isi Pulsa' },
+  { role: 'FINANCE', label: 'Finance', hint: 'Transfer Saldo, Referral, saldo agen, Verifikasi; top up dan hutang hanya lihat' },
   { role: 'PRODUCT', label: 'Product', hint: 'Segmen, Paket, Tagihan, Product Updater' },
   { role: 'HARGA', label: 'Harga', hint: 'Harga Agen dan Komisi' },
 ];

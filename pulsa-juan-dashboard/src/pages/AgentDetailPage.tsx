@@ -9,12 +9,13 @@ import { useCan } from '../auth/useSession';
 import { ConfirmDialog, StatusChip } from '../components/common';
 import { FileDropZone, PROOF_ACCEPT } from '../components/DropZone';
 import { ExportCsvButton } from '../components/ExportCsvButton';
+import { MoneyHistoryTable } from '../components/MoneyHistoryTable';
 import { TopUpsTable } from '../components/TopUpsTable';
 import { TransactionsTable } from '../components/TransactionsTable';
 import { CsvColumn, csvDate, fetchAllPages } from '../lib/exportCsv';
 import type { AgentRow } from './AgentsPage';
 
-interface LedgerEntry { id: string; type: string; delta: number; balanceAfter: number; note: string | null; transferNote?: string | null; referenceId: string | null; createdAt: string }
+interface LedgerEntry { id: string; type: string; delta: number; balanceAfter: number; note: string | null; transferNote?: string | null; adminName?: string | null; referenceId: string | null; createdAt: string }
 
 interface AgentDetail {
   id: string; name: string; email: string | null; phone: string; nik: string | null; avatarUrl: string | null; status: string;
@@ -33,10 +34,10 @@ interface AgentDetail {
   topUpCount: number;
 }
 
-const TABS = ['profil', 'saldo', 'order', 'topup', 'referral'] as const;
+const TABS = ['profil', 'saldo', 'uang', 'order', 'topup', 'referral'] as const;
 type TabKey = (typeof TABS)[number];
 
-const LEDGER_LABEL: Record<string, string> = { TOPUP: 'Top up', PURCHASE: 'Order', REFUND: 'Refund', ADJUSTMENT: 'Penyesuaian', COMMISSION: 'Komisi' };
+const LEDGER_LABEL: Record<string, string> = { TOPUP: 'Top up', PURCHASE: 'Order', REFUND: 'Refund', ADJUSTMENT: 'Penyesuaian', COMMISSION: 'Komisi', TRANSFER: 'Transfer' };
 
 /** Tuple of every Mutasi Saldo CSV column. */
 const LEDGER_CSV: CsvColumn<LedgerEntry>[] = [
@@ -46,6 +47,7 @@ const LEDGER_CSV: CsvColumn<LedgerEntry>[] = [
   { header: 'Saldo setelah', value: (l) => l.balanceAfter },
   { header: 'Keterangan', value: (l) => l.note },
   { header: 'Catatan transfer', value: (l) => l.transferNote },
+  { header: 'Admin', value: (l) => l.adminName },
   { header: 'Referensi', value: (l) => l.referenceId },
 ];
 
@@ -93,7 +95,7 @@ function LedgerTable({ agentId }: { agentId: string }) {
                 <TableCell>{LEDGER_LABEL[l.type] ?? l.type}</TableCell>
                 <TableCell align="right" sx={{ color: l.delta < 0 ? 'error.main' : 'success.main', fontWeight: 600 }}>{l.delta > 0 ? '+' : ''}{fmtRp(l.delta)}</TableCell>
                 <TableCell align="right">{fmtRp(l.balanceAfter)}</TableCell>
-                <TableCell>{l.note}{l.transferNote && <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>Catatan: {l.transferNote}</Typography>}</TableCell>
+                <TableCell>{l.note}{l.transferNote && <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>Catatan: {l.transferNote}</Typography>}{l.adminName && <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>oleh {l.adminName}</Typography>}</TableCell>
               </TableRow>
             ))}
             {q.isSuccess && rows.length === 0 && <TableRow><TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>Belum ada mutasi</TableCell></TableRow>}
@@ -115,6 +117,8 @@ export default function AgentDetailPage() {
   const tab: TabKey = (TABS as readonly string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as TabKey) : 'profil';
   const navigate = useNavigate();
   const isFinance = useCan('FINANCE');
+  // top-ups, hutang added and hutang paid are TOPUP work (meeting 10 Dec)
+  const isTopUpAdmin = useCan('TOPUP');
   const qc = useQueryClient();
   const detail = useQuery({ queryKey: ['admin-agent', id], queryFn: async () => (await api.get<AgentDetail>(`/admin/agents/${id}`)).data });
   const refresh = () => {
@@ -179,21 +183,22 @@ export default function AgentDetailPage() {
         {a.saldoFrozenAt && <Chip size="small" color="error" label={`Saldo dibekukan: ${a.saldoFrozenReason ?? ''}`} title={`sejak ${fmtDate(a.saldoFrozenAt)}`} />}
         {a.pinLockedAt && <Chip size="small" color="error" label="Akun dikunci: salah PIN 10 kali" title={`sejak ${fmtDate(a.pinLockedAt)}`} />}
         <Box sx={{ flex: 1 }} />
-        <Button size="small" variant="outlined" onClick={() => setAdjust(true)}>Sesuaikan saldo</Button>
+        {isFinance && <Button size="small" variant="outlined" onClick={() => setAdjust(true)}>Sesuaikan saldo</Button>}
         {isFinance && a.pinLockedAt && (
           <Button size="small" variant="contained" color="success" disabled={unlockM.isPending} onClick={() => { if (window.confirm(`Buka kunci akun ${a.name}? Saldo yang dibekukan karena salah PIN ikut dicairkan.`)) unlockM.mutate(); }}>
             Buka kunci PIN
           </Button>
         )}
         {isFinance && <Button size="small" variant="outlined" color={a.saldoFrozenAt ? 'success' : 'error'} onClick={() => setFreeze(true)}>{a.saldoFrozenAt ? 'Cairkan saldo' : 'Bekukan saldo'}</Button>}
-        <Button size="small" variant="outlined" color={a.status === 'ACTIVE' ? 'error' : 'success'} onClick={() => statusM.mutate(a.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE')}>{a.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}</Button>
-        {isFinance && <Button size="small" variant="outlined" onClick={() => setHutang(true)} disabled={a.hutang <= 0}>Bayar hutang</Button>}
+        {isFinance && <Button size="small" variant="outlined" color={a.status === 'ACTIVE' ? 'error' : 'success'} onClick={() => statusM.mutate(a.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE')}>{a.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}</Button>}
+        {isTopUpAdmin && <Button size="small" variant="outlined" onClick={() => setHutang(true)} disabled={a.hutang <= 0}>Bayar hutang</Button>}
         {isFinance && <Button size="small" variant="outlined" color="warning" onClick={() => setTransfer(true)}>Pindahkan kode komisi</Button>}
       </Box>
 
       <Tabs value={tab} onChange={(_, v) => setParams({ tab: v }, { replace: true })} sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }} variant="scrollable">
         <Tab value="profil" label="Profil" />
         <Tab value="saldo" label="Mutasi Saldo" />
+        <Tab value="uang" label="Uang Masuk & Hutang" />
         <Tab value="order" label={`Order Isi Pulsa (${a.transactionCount})`} />
         <Tab value="topup" label={`Top Up Saldo (${a.topUpCount})`} />
         <Tab value="referral" label={`Referral (${a.downline.length})`} />
@@ -208,7 +213,7 @@ export default function AgentDetailPage() {
               <Field label="Nomor HP">{a.phone} {a.phoneVerifiedAt ? <Chip size="small" color="success" label={`terverifikasi ${fmtDate(a.phoneVerifiedAt)}`} sx={{ ml: 1 }} /> : <Chip size="small" label="belum verifikasi" sx={{ ml: 1 }} />}</Field>
               <Field label="NIK">
                 <span style={{ fontFamily: 'monospace' }}>{a.nik ?? '-'}</span>
-                <Button size="small" sx={{ ml: 1 }} onClick={() => { setNik(a.nik ?? ''); setEditNik(true); }}>Ubah</Button>
+                {isFinance && <Button size="small" sx={{ ml: 1 }} onClick={() => { setNik(a.nik ?? ''); setEditNik(true); }}>Ubah</Button>}
               </Field>
               <Field label="Verifikasi identitas (Plus)">
                 {{ NONE: 'Belum', PENDING: 'Menunggu pemeriksaan', VERIFIED: 'Terverifikasi', REJECTED: 'Ditolak' }[a.kycStatus] ?? '-'}
@@ -249,6 +254,7 @@ export default function AgentDetailPage() {
         </Paper>
       )}
       {tab === 'saldo' && <LedgerTable agentId={id} />}
+      {tab === 'uang' && <MoneyHistoryTable agentId={id} />}
       {tab === 'order' && <TransactionsTable agentId={id} showAgent={false} />}
       {tab === 'topup' && <TopUpsTable agentId={id} showAgent={false} defaultStatus="ALL" />}
       {tab === 'referral' && (<>
