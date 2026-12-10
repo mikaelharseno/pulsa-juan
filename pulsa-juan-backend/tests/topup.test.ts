@@ -64,12 +64,12 @@ describe('top up flow', () => {
     expect(rejected.body.status).toBe('REJECTED');
   });
 
-  it('credit confirmation: ADMIN forbidden, OWNER grows hutang; hutang payment never below zero', async () => {
+  it('credit confirmation: FINANCE forbidden, OWNER grows hutang; hutang payment never below zero', async () => {
     const { token, agent } = await registerAgent('Dedi');
     const created = await request(app).post('/api/agent/topups').set(auth(token)).send({ amount: 50000 });
     await request(app).put(`/api/agent/topups/${created.body.id}/bank`).set(auth(token)).send({ bank: 'BCA' });
-    const adminTok = await adminToken('ADMIN');
-    const denied = await request(app).put(`/api/admin/topups/${created.body.id}`).set(auth(adminTok)).send({ status: 'PAID', credit: true });
+    const financeTok = await adminToken(['FINANCE']);
+    const denied = await request(app).put(`/api/admin/topups/${created.body.id}`).set(auth(financeTok)).send({ status: 'PAID', credit: true });
     expect(denied.status).toBe(403);
     const owner = await adminToken('OWNER');
     const ok = await request(app).put(`/api/admin/topups/${created.body.id}`).set(auth(owner)).send({ status: 'PAID', credit: true });

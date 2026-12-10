@@ -6,7 +6,7 @@ import { prisma } from '../../prisma/client';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { verifyAgentPin } from './agentAuth.service';
 import { audit } from './audit.service';
-import { assertSaldoUsable, creditSaldo, debitSaldo } from './saldo.service';
+import { assertSaldoUsable, changeHutang, creditSaldo, debitSaldo } from './saldo.service';
 
 // Saldo transfers between agents. Agents send from the app (done at once, PIN
 // checked); admins draft a transfer that an OWNER approves (executed then) or
@@ -151,7 +151,9 @@ export async function reverseTransfer(adminId: string, id: string, reason: strin
     const fromSaldo = Math.min(t.amount, Math.floor(Number(recipient.saldo)));
     const note = `Pembatalan transfer #${t.number}`;
     if (fromSaldo > 0) await debitSaldo(tx, t.toAgentId, fromSaldo, 'TRANSFER', t.id, `${note} (ke ${t.fromAgent.name})`);
-    if (t.amount > fromSaldo) await tx.agent.update({ where: { id: t.toAgentId }, data: { hutang: { increment: t.amount - fromSaldo } } });
+    if (t.amount > fromSaldo) {
+      await changeHutang(tx, t.toAgentId, t.amount - fromSaldo, 'TRANSFER_REVERSAL', { adminId, referenceId: t.id, note });
+    }
     await creditSaldo(tx, t.fromAgentId, t.amount, 'TRANSFER', t.id, `${note} (dari ${t.toAgent.name})`);
     return tx.saldoTransfer.findUniqueOrThrow({ where: { id }, include: withAgents });
   });

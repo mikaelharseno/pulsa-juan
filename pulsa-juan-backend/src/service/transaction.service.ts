@@ -21,7 +21,7 @@ import { getFulfillmentProvider, PurchaseOutcome, providerFor } from './fulfillm
 import { commissionFor, packagesForAgent } from './pricing.service';
 import { getPrefixEntries } from './prefix.service';
 import { resolveMarkup } from './referral.service';
-import { assertSaldoUsable, creditSaldo, debitSaldo } from './saldo.service';
+import { assertSaldoUsable, changeHutang, creditSaldo, debitSaldo } from './saldo.service';
 import { verifyAgentPin } from './agentAuth.service';
 import { assertPlusAllowed } from './kyc.service';
 import { getConfig } from './config.service';
@@ -415,13 +415,10 @@ async function refundTransaction(id: string, refundReason: string | undefined, a
       const fromSaldo = Math.min(c.amount, Math.floor(Number(beneficiary.saldo)));
       const note = `Tarik komisi refund #${trx.trxNumber}`;
       if (fromSaldo > 0) await debitSaldo(tx, beneficiary.id, fromSaldo, 'ADJUSTMENT', id, note);
-      await tx.agent.update({
-        where: { id: beneficiary.id },
-        data: {
-          saldoKomisi: { decrement: c.amount },
-          ...(c.amount > fromSaldo ? { hutang: { increment: c.amount - fromSaldo } } : {}),
-        },
-      });
+      await tx.agent.update({ where: { id: beneficiary.id }, data: { saldoKomisi: { decrement: c.amount } } });
+      if (c.amount > fromSaldo) {
+        await changeHutang(tx, beneficiary.id, c.amount - fromSaldo, 'REFUND_CLAWBACK', { adminId, referenceId: id, note });
+      }
     }
     return tx.transaction.findUniqueOrThrow({ where: { id } });
   });

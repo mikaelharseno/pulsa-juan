@@ -158,8 +158,8 @@ export const getNameCheck = asyncHandler(async (req: Request, res: Response) => 
 });
 
 export const postTopUp = asyncHandler(async (req: Request, res: Response) => {
-  const { amount } = parse(topup.createTopUpSchema, req.body);
-  res.status(201).json(toPlain(await topup.createTopUp(req.agent!, amount)));
+  const { amount, bank } = parse(topup.createTopUpSchema, req.body);
+  res.status(201).json(toPlain(await topup.createTopUp(req.agent!, amount, bank)));
 });
 
 export const putTopUpBank = asyncHandler(async (req: Request, res: Response) => {

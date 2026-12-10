@@ -27,12 +27,14 @@ router.post('/transactions/:id/resend', allow('TOPUP'), c.postTransactionResend)
 router.get('/agents', allow('TOPUP', 'FINANCE', 'HARGA'), c.getAgents);
 router.get('/agents/:id', allow('TOPUP', 'FINANCE'), c.getAgent);
 router.get('/agents/:id/ledger', allow('TOPUP', 'FINANCE'), c.getAgentLedger);
+router.get('/agents/:id/money-history', allow('TOPUP', 'FINANCE'), c.getAgentMoneyHistory);
 router.put('/agents/:id', allow('FINANCE'), c.putAgent);
 router.post('/agents/:id/adjust-saldo', allow('FINANCE'), c.postAdjustSaldo);
 router.post('/agents/:id/freeze', allow('FINANCE'), c.postFreezeSaldo);
 router.post('/agents/:id/unfreeze', allow('FINANCE'), c.postUnfreezeSaldo);
 router.post('/agents/:id/unlock-pin', allow('FINANCE'), c.postUnlockAccountLockedByPin);
-router.post('/agents/:id/hutang-payment', allow('FINANCE'), c.postHutangPayment);
+// top-ups, credit top-ups and hutang payments are TOPUP work only (meeting 10 Dec)
+router.post('/agents/:id/hutang-payment', allow('TOPUP'), c.postHutangPayment);
 router.post('/agents/:id/transfer-commission-id', allow('FINANCE'), c.postTransferCommissionId);
 
 router.get('/transfers', allow('FINANCE'), c.getTransfers);

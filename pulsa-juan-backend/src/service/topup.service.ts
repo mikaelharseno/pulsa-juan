@@ -8,11 +8,13 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { audit } from './audit.service';
 import { bankAccounts, getConfig } from './config.service';
 import { pickQrisCode } from './qris.service';
-import { creditSaldo } from './saldo.service';
+import { changeHutang, creditSaldo } from './saldo.service';
 import { queueAdminAlert, topUpClaimedAlert } from './telegram.service';
 
-export const createTopUpSchema = z.object({ amount: z.number().int() });
-export const selectBankSchema = z.object({ bank: z.enum(['BRI', 'BCA', 'MANDIRI', 'QRIS']) });
+const bankChoice = z.enum(['BRI', 'BCA', 'MANDIRI', 'QRIS']);
+/** Body of POST /agent/topups: the amount, plus the payment method from app 1.7.0 on (older apps send it later with PUT …/bank). */
+export const createTopUpSchema = z.object({ amount: z.number().int(), bank: bankChoice.optional() });
+export const selectBankSchema = z.object({ bank: bankChoice });
 export const adminTopUpUpdateSchema = z.object({
   status: z.enum(['PAID', 'REJECTED']),
   reason: z.string().trim().max(200).optional(),
@@ -22,13 +24,19 @@ export const hutangPaymentSchema = z.object({ amount: z.number().int().min(1) })
 
 const OPEN: TopUpStatus[] = ['PENDING', 'CLAIMED'];
 
-export async function createTopUp(agent: Agent, amount: number) {
+/**
+ * Create a top-up with its kode unik. When `bank` is given the payment method is set in the same transaction,
+ * so a refused method (no bank account, QRIS over its limit or unavailable) leaves no order behind.
+ */
+export async function createTopUp(agent: Agent, amount: number, bank?: BankCode) {
   const config = await getConfig();
   if (amount < config.topUpMin) throw badRequest(`Top up minimal ${formatRp(config.topUpMin)}`);
   if (amount > config.topUpMax) throw badRequest(`Top up maksimal ${formatRp(config.topUpMax)}`);
+  if (bank && bank !== 'QRIS' && !bankAccounts(config).some((a) => a.bank === bank)) throw badRequest('Rekening bank belum tersedia');
+  if (bank === 'QRIS') assertQrisAllowed(amount, config.qrisMaxAmount);
   const expiresAt = new Date(Date.now() + config.topUpExpiryHours * 3600 * 1000);
 
-  return prisma.$transaction(async (tx) => {
+  const order = await prisma.$transaction(async (tx) => {
     const created = await tx.topUpOrder.create({
       data: { agentId: agent.id, amount, kodeUnik: 0, totalTransfer: 0, expiresAt },
     });
@@ -43,11 +51,27 @@ export async function createTopUp(agent: Agent, amount: number) {
       if (!clash) break;
       code = nextKodeUnik(code);
     }
+    const total = amount + code;
+    let qrisCodeId: string | null = null;
+    if (bank === 'QRIS') {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${QRIS_LOCK})`;
+      const qris = await pickQrisCode(tx, total, created.id);
+      if (!qris) throw badRequest('QRIS sedang tidak tersedia. Silakan pilih transfer bank.', 'QRIS_UNAVAILABLE');
+      qrisCodeId = qris.id;
+    }
     return tx.topUpOrder.update({
       where: { id: created.id },
-      data: { kodeUnik: code, totalTransfer: amount + code },
+      data: { kodeUnik: code, totalTransfer: total, ...(bank ? { bank, qrisCodeId, adminFee: 0 } : {}) },
     });
   });
+  return bank ? withBankDetails(order) : order;
+}
+
+/** Refuse QRIS for an amount above StoreConfig.qrisMaxAmount. */
+function assertQrisAllowed(amount: number, qrisMaxAmount: number) {
+  if (amount > qrisMaxAmount) {
+    throw badRequest(`QRIS tidak tersedia untuk nominal di atas ${formatRp(qrisMaxAmount)}. Silakan pilih transfer bank.`, 'QRIS_OVER_MAX', { qrisMaxAmount });
+  }
 }
 
 async function ownTopUp(agentId: string, id: string) {
@@ -85,9 +109,7 @@ export async function selectBank(agentId: string, id: string, bank: BankCode) {
     return withBankDetails(updated);
   }
   const { qrisMaxAmount } = await getConfig();
-  if (Number(order.amount) > qrisMaxAmount) {
-    throw badRequest(`QRIS tidak tersedia untuk nominal di atas ${formatRp(qrisMaxAmount)}. Silakan pilih transfer bank.`, 'QRIS_OVER_MAX', { qrisMaxAmount });
-  }
+  assertQrisAllowed(Number(order.amount), qrisMaxAmount);
   const updated = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${QRIS_LOCK})`;
     const code = await pickQrisCode(tx, base, order.id);
@@ -173,7 +195,11 @@ export async function adminListTopUps(q: { status?: string; search?: string; age
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * pageSize,
       take: pageSize,
-      include: { agent: { select: { id: true, name: true, phone: true, email: true } }, qrisCode: { select: { id: true, label: true } } },
+      include: {
+        agent: { select: { id: true, name: true, phone: true, email: true } },
+        qrisCode: { select: { id: true, label: true } },
+        decidedBy: { select: { id: true, name: true, email: true } },
+      },
     }),
   ]);
   return { total, page, pageSize, topUps };
@@ -193,7 +219,7 @@ export async function adminUpdateTopUp(admin: { adminId: string; roles: AdminPer
   if (input.status === 'REJECTED') {
     const res = await prisma.topUpOrder.updateMany({
       where: { id, status: { in: OPEN } },
-      data: { status: 'REJECTED', rejectReason: input.reason ?? null, confirmedById: admin.adminId },
+      data: { status: 'REJECTED', rejectReason: input.reason ?? null, decidedById: admin.adminId },
     });
     if (res.count === 0) throw conflict('Top up sudah diproses');
     await audit(admin.adminId, 'TOPUP_REJECT', 'TopUpOrder', id, { reason: input.reason });
@@ -201,7 +227,7 @@ export async function adminUpdateTopUp(admin: { adminId: string; roles: AdminPer
   }
 
   const credit = !!input.credit;
-  if (credit && !admin.roles.includes('SUPERADMIN')) throw forbidden('Konfirmasi kredit (hutang) hanya untuk SUPERADMIN');
+  if (credit && !admin.roles.some((r) => r === 'TOPUP' || r === 'SUPERADMIN')) throw forbidden('Konfirmasi kredit (hutang) hanya untuk admin TOPUP');
   if (!credit && !input.proofImageUrl) throw badRequest('Bukti mutasi bank wajib diunggah', 'PROOF_REQUIRED');
 
   // the agent is credited the full transfer, kode unik included (100.000 + 123 → 100.123),
@@ -213,14 +239,20 @@ export async function adminUpdateTopUp(admin: { adminId: string; roles: AdminPer
       data: {
         status: 'PAID',
         paidAt: new Date(),
-        confirmedById: admin.adminId,
+        decidedById: admin.adminId,
         proofImageUrl: input.proofImageUrl ?? null,
         isCredit: credit,
       },
     });
     if (res.count === 0) throw conflict('Top up sudah diproses');
     await creditSaldo(tx, order.agentId, amount, 'TOPUP', id, credit ? `Top up kredit (hutang) #${order.orderNumber}` : `Top up #${order.orderNumber}`);
-    if (credit) await tx.agent.update({ where: { id: order.agentId }, data: { hutang: { increment: amount } } });
+    if (credit) {
+      await changeHutang(tx, order.agentId, amount, 'CREDIT_TOPUP', {
+        adminId: admin.adminId,
+        referenceId: id,
+        note: `Top up kredit #${order.orderNumber}`,
+      });
+    }
     return tx.topUpOrder.findUniqueOrThrow({ where: { id } });
   });
   await audit(admin.adminId, credit ? 'TOPUP_CONFIRM_CREDIT' : 'TOPUP_CONFIRM', 'TopUpOrder', id, { amount, proofImageUrl: input.proofImageUrl });
@@ -228,11 +260,7 @@ export async function adminUpdateTopUp(admin: { adminId: string; roles: AdminPer
 }
 
 export async function hutangPayment(adminId: string, agentId: string, amount: number, proofImageUrl?: string | null) {
-  const res = await prisma.agent.updateMany({
-    where: { id: agentId, hutang: { gte: amount } },
-    data: { hutang: { decrement: amount } },
-  });
-  if (res.count === 0) throw badRequest('Nominal melebihi hutang agen');
+  await prisma.$transaction((tx) => changeHutang(tx, agentId, -amount, 'PAYMENT', { adminId, proofImageUrl, note: 'Pembayaran hutang' }));
   await audit(adminId, 'HUTANG_PAYMENT', 'Agent', agentId, { amount, proofImageUrl });
   return prisma.agent.findUniqueOrThrow({ where: { id: agentId }, select: { id: true, hutang: true } });
 }

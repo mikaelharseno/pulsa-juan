@@ -129,7 +129,9 @@ model AdminUser {
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
-  auditLogs AdminAuditLog[]
+  auditLogs     AdminAuditLog[]
+  decidedTopUps TopUpOrder[]
+  hutangEntries HutangLedger[]
 }
 
 model Agent {
@@ -160,7 +162,7 @@ model Agent {
   status                    AgentStatus @default(ACTIVE)
   /// cached balance; SaldoLedger is the audit trail
   saldo                     Decimal     @default(0) @db.Decimal(14, 2)
-  /// outstanding line-of-credit debt (OWNER confirms a top-up on credit)
+  /// outstanding line-of-credit debt; HutangLedger holds every change to it
   hutang                    Decimal     @default(0) @db.Decimal(14, 2)
   /// rewards points — field only for now
   poin                      Int         @default(0)
@@ -198,6 +200,7 @@ model Agent {
   updatedAt                 DateTime    @updatedAt
 
   ledger               SaldoLedger[]
+  hutangLedger         HutangLedger[]
   topUps               TopUpOrder[]
   transactions         Transaction[]
   commissionsGenerated AgentMarkupCommision[] @relation("commissionSource")
@@ -377,6 +380,41 @@ model SaldoLedger {
   @@index([agentId, createdAt])
 }
 
+/// Reason for one HutangLedger row: which action added to or paid off the agent's hutang
+enum HutangLedgerType {
+  /// a top-up confirmed on credit (adds hutang)
+  CREDIT_TOPUP
+  /// a hutang payment recorded by an admin (reduces hutang)
+  PAYMENT
+  /// a claimed commission taken back after a refund, the part the saldo could not cover (adds hutang)
+  REFUND_CLAWBACK
+  /// a reversed saldo transfer, the part the recipient's saldo could not cover (adds hutang)
+  TRANSFER_REVERSAL
+  /// hutang that existed before this history was kept (filled in once by the migration)
+  OPENING_BALANCE
+}
+
+/// One change to Agent.hutang, with the admin who made it (null for changes the system made on its own)
+model HutangLedger {
+  id            String           @id @default(cuid())
+  agentId       String
+  agent         Agent            @relation(fields: [agentId], references: [id])
+  type          HutangLedgerType
+  /// positive adds hutang, negative pays it off
+  delta         Decimal          @db.Decimal(14, 2)
+  hutangAfter   Decimal          @db.Decimal(14, 2)
+  /// TopUpOrder id, Transaction id or SaldoTransfer id, depending on `type`
+  referenceId   String?
+  adminId       String?
+  admin         AdminUser?       @relation(fields: [adminId], references: [id])
+  /// bank-transfer screenshot an admin uploaded with a PAYMENT
+  proofImageUrl String?
+  note          String?
+  createdAt     DateTime         @default(now())
+
+  @@index([agentId, createdAt])
+}
+
 model TopUpOrder {
   id            String      @id @default(cuid())
   orderNumber   Int         @unique @default(autoincrement())
@@ -389,14 +427,16 @@ model TopUpOrder {
   status        TopUpStatus @default(PENDING)
   claimedAt     DateTime?
   paidAt        DateTime?
-  confirmedById String?
+  /// admin who confirmed or rejected the top-up (the column keeps its old name, confirmedById)
+  decidedById   String?     @map("confirmedById")
+  decidedBy     AdminUser?  @relation(fields: [decidedById], references: [id])
   /// bank-mutation screenshot uploaded by the admin on confirmation (required unless isCredit)
   proofImageUrl String?
   /// QRIS: the static QRIS this order pays to, and its admin fee (inside totalTransfer, not credited)
   qrisCodeId    String?
   qrisCode      QrisCode?   @relation(fields: [qrisCodeId], references: [id])
   adminFee      Int         @default(0)
-  /// confirmed on line of credit by an OWNER — no proof, Agent.hutang grows instead
+  /// confirmed on line of credit by a TOPUP admin — no proof, Agent.hutang grows instead
   isCredit      Boolean     @default(false)
   rejectReason  String?
   expiresAt     DateTime

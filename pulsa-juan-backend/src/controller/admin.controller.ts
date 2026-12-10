@@ -26,6 +26,7 @@ import { integrationStatus, sendTelegramTest } from '../service/integrations.ser
 import { productIntegrationStatus } from '../service/productIntegration.service';
 import * as updater from '../service/productUpdater.service';
 import * as bills from '../service/bill.service';
+import { listMoneyHistory, moneyHistorySchema } from '../service/moneyHistory.service';
 import { listLedger } from '../service/saldo.service';
 import { uploadImage } from '../service/upload.service';
 
@@ -124,7 +125,10 @@ export const getAgent = asyncHandler(async (req: Request, res: Response) => {
 });
 export const getAgentLedger = asyncHandler(async (req: Request, res: Response) => {
   const q = parse(z.object({ page: z.coerce.number().int().min(1).optional(), pageSize: z.coerce.number().int().min(1).max(200).optional() }), req.query);
-  res.json(await listLedger(req.params.id, q.page, q.pageSize ?? 50));
+  res.json(await listLedger(req.params.id, q.page, q.pageSize ?? 50, true));
+});
+export const getAgentMoneyHistory = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await listMoneyHistory(req.params.id, parse(moneyHistorySchema, req.query)));
 });
 export const putAgent = asyncHandler(async (req: Request, res: Response) => {
   res.json(toPlain(await agents.updateAgent(req.admin!.adminId, req.params.id, parse(agents.agentUpdateSchema, req.body))));
