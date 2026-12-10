@@ -1,6 +1,20 @@
 {
-  "latest": "1.6.0",
+  "latest": "1.7.0",
   "releases": [
+    {
+      "version": "1.7.0",
+      "versionCode": 14,
+      "date": "2026-12-10",
+      "file": "/download/pulsa-juan-1.7.0.apk",
+      "sizeBytes": 198047787,
+      "sha256": "edeeeb758705c7d5607e4240d027139f6e6f7aed73cb7ad2c29a690827b46133",
+      "gitCommit": "c3d41739916efed543f35aee0776a5c37a359548",
+      "easBuildId": "b93e6bfc-7919-40ba-b41a-d13b019106fa",
+      "notes": [
+        "Link dari banner, struk dan halaman lain kini terbuka di dalam aplikasi; tekan tombol tutup untuk kembali. Link WhatsApp dan Telegram tetap membuka aplikasinya",
+        "Top up saldo baru dibuat setelah Anda memilih cara bayar, jadi batal di halaman Pilih Pembayaran tidak meninggalkan top up yang menunggu"
+      ]
+    },
     {
       "version": "1.6.0",
       "versionCode": 13,
