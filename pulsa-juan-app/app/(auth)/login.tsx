@@ -1,7 +1,7 @@
 import { Link, useRouter } from 'expo-router';
 import { isValidIndoMobile, normalizeIndonesianMobile } from 'pulsa-juan-common';
 import React, { useEffect, useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { ApiError, IS_MOCK, post } from '../../src/api/client';
 import { Session } from '../../src/api/types';
@@ -9,6 +9,7 @@ import { AuthShell, OrDivider } from '../../src/auth/AuthShell';
 import { GOOGLE_CONFIGURED, GoogleButton } from '../../src/auth/GoogleButton';
 import { useAuth } from '../../src/auth/useAuth';
 import { Button, CodeInput, Field } from '../../src/components/ui';
+import { openLink } from '../../src/openLink';
 import { colors, font } from '../../src/theme';
 
 /** Body the server sends back for POST /agent/auth/phone-status. */
@@ -108,7 +109,7 @@ export default function LoginScreen() {
           Akun dikunci karena salah PIN 10 kali. Saldo dibekukan sementara. Hubungi CS untuk membuka kunci akun.
         </Text>
         {wa ? (
-          <Button title="Hubungi CS via WhatsApp" icon="logo-whatsapp" onPress={() => Linking.openURL(`https://wa.me/${wa}`)} testID="login-locked-cs" />
+          <Button title="Hubungi CS via WhatsApp" icon="logo-whatsapp" onPress={() => openLink(`https://wa.me/${wa}`)} testID="login-locked-cs" />
         ) : (
           <Text style={{ color: colors.muted, marginBottom: 8 }}>Hubungi CS Murah Kuota.</Text>
         )}

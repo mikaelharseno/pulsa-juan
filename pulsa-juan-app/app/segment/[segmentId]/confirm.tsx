@@ -3,7 +3,7 @@ import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { computeTotal, describeSteps, formatRp } from 'pulsa-juan-common';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { ApiError, post } from '../../../src/api/client';
@@ -12,6 +12,7 @@ import { Transaction } from '../../../src/api/types';
 import { PinSheet } from '../../../src/components/PinSheet';
 import { Button, Card, ErrorView, Field, KeyValue, Loading, Screen, SectionTitle } from '../../../src/components/ui';
 import { useFlowSession, useFlowStore } from '../../../src/flow/useFlowStore';
+import { openLink } from '../../../src/openLink';
 import { colors, font } from '../../../src/theme';
 
 export default function ConfirmScreen() {
@@ -153,7 +154,7 @@ export default function ConfirmScreen() {
                 title="Hubungi CS"
                 style={{ flex: 1 }}
                 disabled={!cs}
-                onPress={() => Linking.openURL(`https://wa.me/${toWa(cs!)}?text=${encodeURIComponent(`Halo CS, koneksi saya terputus saat order ${tree.data!.segment.label} (kode ${idempotencyKey.slice(0, 8).toUpperCase()}). Mohon dicek apakah pesanan sudah masuk.`)}`)}
+                onPress={() => openLink(`https://wa.me/${toWa(cs!)}?text=${encodeURIComponent(`Halo CS, koneksi saya terputus saat order ${tree.data!.segment.label} (kode ${idempotencyKey.slice(0, 8).toUpperCase()}). Mohon dicek apakah pesanan sudah masuk.`)}`)}
               />
             </View>
           </Card>

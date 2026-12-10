@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
-import { useAgentConfig, useCreateTopUp } from '../../src/api/hooks';
+import { useAgentConfig } from '../../src/api/hooks';
 import { AmountField, Button, Card, Chip, Screen } from '../../src/components/ui';
 import { colors, font } from '../../src/theme';
 
@@ -13,7 +13,6 @@ const QUICK = [50000, 100000, 200000, 400000, 1000000];
 export default function TopUpAmountScreen() {
   const router = useRouter();
   const config = useAgentConfig();
-  const create = useCreateTopUp();
   const [raw, setRaw] = useState('');
   const amount = parseRp(raw);
   const min = config.data?.topUpMin ?? 10000;
@@ -30,12 +29,10 @@ export default function TopUpAmountScreen() {
               <Chip key={q} icon="add-circle-outline" label={formatNumberId(q)} selected={amount === q} onPress={() => setRaw(String(q))} />
             ))}
           </View>
-          {create.isError ? <Text style={{ color: colors.danger, fontSize: font.small, marginBottom: 8 }}>{(create.error as Error).message}</Text> : null}
           <Button
             title="Pilih Pembayaran"
             disabled={!raw || !!error}
-            loading={create.isPending}
-            onPress={() => create.mutate(amount, { onSuccess: (order) => router.replace(`/topup/${order.id}/bank`) })}
+            onPress={() => router.push({ pathname: '/topup/bank', params: { amount: String(amount) } })}
           />
         </Card>
         <Text style={{ color: colors.muted, fontSize: font.small, marginTop: 12, lineHeight: 18 }}>

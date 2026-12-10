@@ -6,7 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-nati
 
 import { useAgentConfig, useTransaction } from '../../../src/api/hooks';
 import { BonCard, SellPriceCard } from '../../../src/components/bon';
-import { openExternal } from '../../../src/components/home';
+import { openLink } from '../../../src/openLink';
 import { Button, Card, ErrorView, KeyValue, Loading, Screen } from '../../../src/components/ui';
 import { colors, font } from '../../../src/theme';
 import { fmtDate } from '../../(tabs)/transaksi';
@@ -84,7 +84,7 @@ export default function ResultScreen() {
             variant={t.status === 'PENDING' ? 'primary' : 'outline'}
             style={{ marginBottom: 10 }}
             disabled={!wa}
-            onPress={() => openExternal(`https://wa.me/${wa}?text=${encodeURIComponent(csText)}`)}
+            onPress={() => openLink(`https://wa.me/${wa}?text=${encodeURIComponent(csText)}`)}
           />
         ) : null}
         <Button title="Kembali ke Beranda" onPress={() => router.replace('/(tabs)')} />

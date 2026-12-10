@@ -1,20 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { formatRp, toInternationalMobile } from 'pulsa-juan-common';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Dimensions, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useClaimCommissions } from '../api/hooks';
 import { SegmentSummary, TopUpOrder } from '../api/types';
 import { ServiceTile } from '../icons/ServiceIcon';
+import { openLink } from '../openLink';
 import { colors, font, shadow, size, track } from '../theme';
-
-export function openExternal(url: string) {
-  if (Platform.OS === 'web') window.open(url, '_blank');
-  else Linking.openURL(url).catch(() => {});
-}
 
 /** Dark teal band behind the greeting; the account card overlaps it. */
 export function HomeHeader({ name, todayTransactions, onProfile }: { name: string; todayTransactions: number; onProfile: () => void }) {
@@ -167,7 +162,7 @@ export function BannerCarousel({ banners }: { banners: { imageUrl: string; linkU
         onTouchEnd={() => (paused.current = false)}
         onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
         renderItem={({ item }) => (
-          <Pressable onPress={() => item.linkUrl && openExternal(item.linkUrl)} style={{ width }}>
+          <Pressable onPress={() => item.linkUrl && openLink(item.linkUrl)} style={{ width }}>
             <Image source={{ uri: item.imageUrl }} style={{ width, height, borderRadius: size.bannerRadius, backgroundColor: colors.divider }} contentFit="cover" />
           </Pressable>
         )}
@@ -286,8 +281,8 @@ export function CsRow({ whatsapp, telegram }: { whatsapp: string; telegram: stri
         <Text style={styles.sectionTitle}>Bantuan</Text>
       </View>
       <View style={{ gap: 10 }}>
-        <HelpCard icon="logo-whatsapp" color="#16A34A" tint="#DCFCE7" title="CS WhatsApp" sub="Chat cepat untuk konfirmasi & kendala" onPress={() => wa && openExternal(`https://wa.me/${wa}`)} />
-        <HelpCard icon="paper-plane" color="#2563EB" tint="#DBEAFE" title="CS Telegram" sub="Alternatif bila WhatsApp sibuk" onPress={() => tg && openExternal(`https://t.me/${tg}`)} />
+        <HelpCard icon="logo-whatsapp" color="#16A34A" tint="#DCFCE7" title="CS WhatsApp" sub="Chat cepat untuk konfirmasi & kendala" onPress={() => wa && openLink(`https://wa.me/${wa}`)} />
+        <HelpCard icon="paper-plane" color="#2563EB" tint="#DBEAFE" title="CS Telegram" sub="Alternatif bila WhatsApp sibuk" onPress={() => tg && openLink(`https://t.me/${tg}`)} />
       </View>
     </View>
   );

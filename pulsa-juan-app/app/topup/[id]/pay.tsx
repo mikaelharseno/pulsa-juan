@@ -6,7 +6,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { useClaimTopUp, useTopUp } from '../../../src/api/hooks';
-import { openExternal } from '../../../src/components/home';
+import { openLink } from '../../../src/openLink';
 import { QrisImage } from '../../../src/components/QrisImage';
 import { Button, Card, ErrorView, KeyValue, Loading, Screen, StatusPill } from '../../../src/components/ui';
 import { colors, font } from '../../../src/theme';
@@ -97,7 +97,7 @@ export default function TopUpPayScreen() {
               onPress={() =>
                 claim.mutate(undefined, {
                   onSuccess: (data) => {
-                    if (data.waUrl) openExternal(data.waUrl);
+                    if (data.waUrl) openLink(data.waUrl);
                   },
                 })
               }

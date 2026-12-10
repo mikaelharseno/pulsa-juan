@@ -5,6 +5,10 @@ isi berupa poin `- ` yang ditampilkan di landing page (Riwayat versi), jadi tuli
 Sebelum rilis: naikkan `expo.version` dan `expo.android.versionCode` di `app.json`, tambah bagian
 baru di sini, commit, lalu `npm run release:android`.
 
+## 1.7.0 (versionCode 14) — 2026-12-10
+- Link dari banner, struk dan halaman lain kini terbuka di dalam aplikasi; tekan tombol tutup untuk kembali. Link WhatsApp dan Telegram tetap membuka aplikasinya
+- Top up saldo baru dibuat setelah Anda memilih cara bayar, jadi batal di halaman Pilih Pembayaran tidak meninggalkan top up yang menunggu
+
 ## 1.6.0 (versionCode 13) — 2026-12-08
 - Top up DANA, GoPay dan ShopeePay: nama pemilik akun ditampilkan sebelum Konfirmasi ("Apakah ini benar?"), jadi saldo tidak salah kirim. Nomor yang tidak terdaftar langsung ketahuan
 - Nama pemilik akun juga tampil di Konfirmasi dan di halaman hasil transaksi

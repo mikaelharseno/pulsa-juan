@@ -8,7 +8,7 @@ import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native
 import { useBonLink, useMe, useSetSellPrice } from '../api/hooks';
 import { Transaction } from '../api/types';
 import { colors, font } from '../theme';
-import { openExternal } from './home';
+import { openLink } from '../openLink';
 import { Sheet } from './Sheet';
 import { Button, Card, Field, KeyValue, SectionTitle } from './ui';
 
@@ -79,7 +79,7 @@ async function downloadBon(url: string, t: Transaction) {
 /** "Simpan file": Android lets the agent pick a folder; web downloads it. */
 async function saveBon(url: string, t: Transaction) {
   if (Platform.OS === 'web') {
-    openExternal(`${url}?download=1`);
+    openLink(`${url}?download=1`);
     return null;
   }
   const local = await downloadBon(url, t);
@@ -101,7 +101,7 @@ async function shareBon(url: string, t: Transaction) {
   if (Platform.OS === 'web') {
     const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
     if (nav.share) await nav.share({ title: `Bon #${t.trxNumber}`, url });
-    else openExternal(url);
+    else openLink(url);
     return;
   }
   const local = await downloadBon(url, t);
@@ -183,7 +183,7 @@ export function BonActions({ t }: { t: Transaction }) {
           icon="logo-whatsapp"
           disabled={!phoneOk}
           onPress={() => {
-            openExternal(waLink(waPhone, bonWhatsappText(t, me.data?.name ?? '', waUrl)));
+            openLink(waLink(waPhone, bonWhatsappText(t, me.data?.name ?? '', waUrl)));
             setWaOpen(false);
           }}
         />

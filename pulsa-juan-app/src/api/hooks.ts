@@ -148,11 +148,21 @@ export function useInvalidateMoney() {
   };
 }
 
+/**
+ * Create a top-up with its payment method in one call. A backend from before 10 Dec 2026 ignores `bank` and returns
+ * the order without one, so the method is then set with PUT …/bank as before.
+ */
 export function useCreateTopUp() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (amount: number) => post<TopUpOrder>('/agent/topups', { amount }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.topups }),
+    mutationFn: async ({ amount, bank }: { amount: number; bank: PayMethod }) => {
+      const order = await post<TopUpOrder>('/agent/topups', { amount, bank });
+      return order.bank ? order : put<TopUpOrder>(`/agent/topups/${order.id}/bank`, { bank });
+    },
+    onSuccess: (order) => {
+      qc.setQueryData(keys.topup(order.id), order);
+      qc.invalidateQueries({ queryKey: keys.topups });
+    },
   });
 }
 
