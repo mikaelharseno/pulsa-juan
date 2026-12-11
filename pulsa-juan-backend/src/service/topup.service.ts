@@ -6,7 +6,7 @@ import { prisma } from '../../prisma/client';
 import { dayParam, dayRange } from '../lib/dayRange';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { audit } from './audit.service';
-import { bankAccounts, getConfig } from './config.service';
+import { assertBankOffered, bankAccounts, getConfig } from './config.service';
 import { pickQrisCode } from './qris.service';
 import { changeHutang, creditSaldo } from './saldo.service';
 import { queueAdminAlert, topUpClaimedAlert } from './telegram.service';
@@ -32,7 +32,7 @@ export async function createTopUp(agent: Agent, amount: number, bank?: BankCode)
   const config = await getConfig();
   if (amount < config.topUpMin) throw badRequest(`Top up minimal ${formatRp(config.topUpMin)}`);
   if (amount > config.topUpMax) throw badRequest(`Top up maksimal ${formatRp(config.topUpMax)}`);
-  if (bank && bank !== 'QRIS' && !bankAccounts(config).some((a) => a.bank === bank)) throw badRequest('Rekening bank belum tersedia');
+  if (bank && bank !== 'QRIS') assertBankOffered(config, bank);
   if (bank === 'QRIS') assertQrisAllowed(amount, config.qrisMaxAmount);
   const expiresAt = new Date(Date.now() + config.topUpExpiryHours * 3600 * 1000);
 
@@ -82,7 +82,7 @@ async function ownTopUp(agentId: string, id: string) {
 
 export async function withBankDetails<T extends { bank: BankCode | null; qrisCodeId?: string | null }>(order: T) {
   const config = await getConfig();
-  const account = bankAccounts(config).find((a) => a.bank === order.bank) ?? null;
+  const account = bankAccounts(config, { includeHidden: true }).find((a) => a.bank === order.bank) ?? null;
   const qris =
     order.bank === 'QRIS' && order.qrisCodeId
       ? await prisma.qrisCode.findUnique({ where: { id: order.qrisCodeId }, select: { id: true, label: true, imageUrl: true } })
@@ -104,7 +104,7 @@ export async function selectBank(agentId: string, id: string, bank: BankCode) {
   const base = Number(order.amount) + order.kodeUnik;
   if (bank !== 'QRIS') {
     const config = await getConfig();
-    if (!bankAccounts(config).some((a) => a.bank === bank)) throw badRequest('Rekening bank belum tersedia');
+    assertBankOffered(config, bank);
     const updated = await prisma.topUpOrder.update({ where: { id }, data: { bank, qrisCodeId: null, adminFee: 0, totalTransfer: base } });
     return withBankDetails(updated);
   }

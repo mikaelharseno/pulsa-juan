@@ -204,14 +204,14 @@ describe('Detail Produk CSV (meeting 5 Dec 2026)', () => {
     await request(app).put(`/api/admin/packages/${x10.id}`).set(auth(admin)).send({ isActive: true });
     const back = await prisma.segment.findUniqueOrThrow({ where: { slug: 'paket-xl' }, include: { publishedVersion: true } });
     expect((back.publishedVersion!.tree as { nodes: { cat: { rows: { label: string }[] } } }).nodes.cat.rows.map((r) => r.label)).toEqual(['Pulsa', 'XL Data All jaringan 24 Jam 30 Hari']);
-    // a Tidak Aktif product still reaches the app (shown greyed, cannot be bought); an archived one does not
+    // neither a Tidak Aktif product nor an archived one reaches the app (meeting 11 Dec: hide, do not grey out)
     const xdh3 = await prisma.package.findUniqueOrThrow({ where: { code: 'XDH3' } });
     await prisma.package.update({ where: { id: xdh3.id }, data: { isActive: false } });
     await prisma.package.update({ where: { id: x10.id }, data: { archivedAt: new Date(), isActive: false } });
     const { token } = await registerAgent('Greyed');
     const tree = await request(app).get('/api/agent/segments/paket-xl/tree').set(auth(token));
     const codes = Object.values(tree.body.packages as Record<string, PackagePublic>).map((p) => [p.code, p.isActive]);
-    expect(codes).toEqual(expect.arrayContaining([['XDH3', false]]));
+    expect(codes.find(([c]) => c === 'XDH3')).toBeUndefined();
     expect(codes.find(([c]) => c === 'X10')).toBeUndefined();
     await prisma.package.update({ where: { id: xdh3.id }, data: { isActive: true } });
     await prisma.package.update({ where: { id: x10.id }, data: { archivedAt: null, isActive: true } });

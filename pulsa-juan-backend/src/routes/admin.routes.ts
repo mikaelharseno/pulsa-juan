@@ -19,6 +19,9 @@ router.put('/admins/:id', allow(), c.putAdmin);
 
 router.get('/topups', allow('TOPUP', 'FINANCE'), c.getTopUps);
 router.put('/topups/:id', allow('TOPUP'), c.putTopUp);
+// banks shown in the app's payment choice; a TOPUP admin hides one while its system is down
+router.get('/payment-banks', allow('TOPUP', 'FINANCE'), c.getPaymentBanks);
+router.put('/payment-banks', allow('TOPUP'), c.putPaymentBank);
 
 router.get('/transactions', allow('TOPUP', 'FINANCE'), c.getTransactions);
 router.put('/transactions/:id', allow('TOPUP'), c.putTransaction);

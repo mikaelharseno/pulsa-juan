@@ -78,7 +78,9 @@ export async function treeForAgent(agent: Agent, segmentId: string) {
   if (!segment || !segment.publishedVersion) throw notFound('Layanan tidak ditemukan');
   const nameBiller = segment.nameCheckBiller;
   const tree = segment.publishedVersion.tree as unknown as SegmentTree;
-  const [packages, markup] = await Promise.all([packagesForAgent(tree, agent.id), resolveMarkup(agent.id)]);
+  const [allPackages, markup] = await Promise.all([packagesForAgent(tree, agent.id), resolveMarkup(agent.id)]);
+  // inactive packages are left out, so every app version hides them instead of showing "Sedang tidak aktif"
+  const packages = Object.fromEntries(Object.entries(allPackages).filter(([, p]) => p.isActive));
   return {
     segment: {
       id: segment.id,

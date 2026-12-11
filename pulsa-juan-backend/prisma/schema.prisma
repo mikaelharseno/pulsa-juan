@@ -608,41 +608,43 @@ model Transaction {
 }
 
 model StoreConfig {
-  id                   String   @id @default("singleton")
-  appName              String   @default("Murah Kuota")
+  id                   String     @id @default("singleton")
+  appName              String     @default("Murah Kuota")
   /// CS Komplain (general): order problems
-  csWhatsapp           String   @default("")
+  csWhatsapp           String     @default("")
   /// CS Finance: saldo top-up confirmations (empty = csWhatsapp)
-  csFinanceWhatsapp    String   @default("")
-  csTelegram           String   @default("")
-  topUpMin             Int      @default(10000)
-  topUpMax             Int      @default(5000000)
-  topUpExpiryHours     Int      @default(24)
-  briAccountNumber     String   @default("")
-  briAccountName       String   @default("")
-  bcaAccountNumber     String   @default("")
-  bcaAccountName       String   @default("")
-  mandiriAccountNumber String   @default("")
-  mandiriAccountName   String   @default("")
+  csFinanceWhatsapp    String     @default("")
+  csTelegram           String     @default("")
+  topUpMin             Int        @default(10000)
+  topUpMax             Int        @default(5000000)
+  topUpExpiryHours     Int        @default(24)
+  briAccountNumber     String     @default("")
+  briAccountName       String     @default("")
+  bcaAccountNumber     String     @default("")
+  bcaAccountName       String     @default("")
+  mandiriAccountNumber String     @default("")
+  mandiriAccountName   String     @default("")
+  /// banks left out of the app's payment choice while their system is down (a TOPUP admin switches them)
+  hiddenBanks          BankCode[] @default([])
   /// ordered [{imageUrl, linkUrl?}] — one carousel for the whole app
-  banners              Json     @default("[]")
+  banners              Json       @default("[]")
   /// unused since 19 Nov 2026 (commission is per product now); kept, not migrated away
-  maxReferralMarkup    Int      @default(2000)
+  maxReferralMarkup    Int        @default(2000)
   /// oldest app version (x.y.z) allowed to use the API; "" = no forced update
-  minAppVersion        String   @default("")
+  minAppVersion        String     @default("")
   /// where the forced-update dialog sends agents
-  appDownloadUrl       String   @default("https://pulsa-juan-landing.mikaelharseno.workers.dev/download/pulsa-juan.apk")
+  appDownloadUrl       String     @default("https://pulsa-juan-landing.mikaelharseno.workers.dev/download/pulsa-juan.apk")
   /// true = every purchase needs the agent's PIN (turn on once agents run an app that asks for it)
-  requirePurchasePin   Boolean  @default(false)
+  requirePurchasePin   Boolean    @default(false)
   /// largest top-up amount that can be paid by QRIS
-  qrisMaxAmount        Int      @default(400000)
+  qrisMaxAmount        Int        @default(400000)
   /// live check: minimum shift of the face area's colour toward each flash (chromaticity, 0–1)
-  livenessMinShift     Float    @default(0.012)
+  livenessMinShift     Float      @default(0.012)
   /// Product Updater default margin: agent price = roundUp(cost + fixed + cost * percent / 100, roundTo)
-  productMarginFixed   Int      @default(0)
-  productMarginPercent Float    @default(0)
-  productPriceRoundTo  Int      @default(100)
-  updatedAt            DateTime @updatedAt
+  productMarginFixed   Int        @default(0)
+  productMarginPercent Float      @default(0)
+  productPriceRoundTo  Int        @default(100)
+  updatedAt            DateTime   @updatedAt
 }
 
 /// A static QRIS image admins upload; a QRIS top-up goes to the code with the

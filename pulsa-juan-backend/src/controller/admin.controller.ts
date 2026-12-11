@@ -13,7 +13,7 @@ import * as kyc from '../service/kyc.service';
 import * as qris from '../service/qris.service';
 import * as agents from '../service/agentAdmin.service';
 import { adminListCommissions } from '../service/commission.service';
-import { configUpdateSchema, getConfig, updateConfig } from '../service/config.service';
+import { configUpdateSchema, getConfig, hiddenBankSchema, paymentBanks, setBankHidden, updateConfig } from '../service/config.service';
 import * as pkg from '../service/package.service';
 import * as pricing from '../service/pricing.service';
 import { deletePrefix, listPrefixes, prefixSchema, upsertPrefix } from '../service/prefix.service';
@@ -28,6 +28,7 @@ import * as updater from '../service/productUpdater.service';
 import * as bills from '../service/bill.service';
 import { listMoneyHistory, moneyHistorySchema } from '../service/moneyHistory.service';
 import { listLedger } from '../service/saldo.service';
+import { audit } from '../service/audit.service';
 import { uploadImage } from '../service/upload.service';
 
 const PROOF_MIME = ['image/jpeg', 'image/png'];
@@ -266,6 +267,16 @@ export const deletePrefixHandler = asyncHandler(async (req: Request, res: Respon
   await deletePrefix(req.params.id);
   res.status(204).end();
 });
+export const getPaymentBanks = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(await paymentBanks());
+});
+export const putPaymentBank = asyncHandler(async (req: Request, res: Response) => {
+  const { bank, hidden } = parse(hiddenBankSchema, req.body);
+  const banks = await setBankHidden(bank, hidden);
+  await audit(req.admin!.adminId, hidden ? 'BANK_HIDE' : 'BANK_SHOW', 'StoreConfig', 'singleton', { bank });
+  res.json(banks);
+});
+
 export const getConfigHandler = asyncHandler(async (_req: Request, res: Response) => {
   res.json(await getConfig());
 });
