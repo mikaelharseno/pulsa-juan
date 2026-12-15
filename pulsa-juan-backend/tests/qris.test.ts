@@ -53,7 +53,7 @@ describe('QRIS top-ups', () => {
     const top = await topUp(token, 400_000);
     const sel = await request(app).put(`/api/agent/topups/${top.id}/bank`).set(auth(token)).send({ bank: 'QRIS' });
     expect(sel.status).toBe(200);
-    expect(sel.body).toMatchObject({ bank: 'QRIS', adminFee: 0, totalTransfer: 400_000 + top.kodeUnik, qris: { label: 'QRIS Toko A', imageUrl: 'http://localhost/q-a.png' } });
+    expect(sel.body).toMatchObject({ bank: 'QRIS', adminFee: 0, totalTransfer: 400_000 + top.kodeUnik, qris: { label: 'QRIS', imageUrl: 'http://localhost/q-a.png' } }); // agents never see the code's own label (meeting 14 Dec)
     const claim = await request(app).post(`/api/agent/topups/${top.id}/claim`).set(auth(token));
     expect(decodeURIComponent(claim.body.waUrl)).toContain('via QRIS');
     await payQris(admin, top.id);

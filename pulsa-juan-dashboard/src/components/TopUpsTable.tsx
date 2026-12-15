@@ -44,6 +44,8 @@ interface TopUpPage {
 }
 
 const PAGE_SIZE = 50;
+/** Bank-column text for a top-up the agent never chose a bank or QRIS for (made by apps older than 1.7.0). */
+const NO_PAYMENT_METHOD = 'Belum pilih pembayaran';
 
 /** Tuple of every Top Up Saldo CSV column, in table order. */
 const TOPUP_CSV: CsvColumn<TopUp>[] = [
@@ -54,7 +56,7 @@ const TOPUP_CSV: CsvColumn<TopUp>[] = [
   { header: 'Kode unik', value: (t) => t.kodeUnik },
   { header: 'Total transfer', value: (t) => t.totalTransfer },
   { header: 'Biaya admin QRIS', value: (t) => t.adminFee ?? 0 },
-  { header: 'Bank', value: (t) => (t.bank === 'QRIS' ? `QRIS ${t.qrisCode?.label ?? ''}`.trim() : t.bank) },
+  { header: 'Bank', value: (t) => (t.bank === 'QRIS' ? `QRIS ${t.qrisCode?.label ?? ''}`.trim() : t.bank ?? NO_PAYMENT_METHOD) },
   { header: 'Status', value: (t) => statusMeta(t.status).label },
   { header: 'Kredit (hutang)', value: (t) => (t.isCredit ? 'Ya' : '') },
   { header: 'Klaim bayar', value: (t) => csvDate(t.claimedAt) },
@@ -208,7 +210,7 @@ export function TopUpsTable({ agentId, showAgent = true, defaultStatus = 'OPEN' 
                       </Typography>
                     </>
                   ) : (
-                    t.bank ?? '-'
+                    t.bank ?? <Typography variant="caption" color="text.secondary" title="Dibuat dari aplikasi lama sebelum agen memilih bank/QRIS; agen tidak bisa membayar atau klaim, dan top up ini kedaluwarsa sendiri">{NO_PAYMENT_METHOD}</Typography>
                   )}
                 </TableCell>
                 <TableCell>

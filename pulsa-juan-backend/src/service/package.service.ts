@@ -17,6 +17,8 @@ export const packageSchema = z.object({
   supplierName: z.string().trim().max(60).optional().nullable(),
   supplierSku: z.string().trim().max(80).optional().nullable(),
   isActive: z.boolean().optional(),
+  /** "Gangguan": listed in the app but not buyable */
+  isDisrupted: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
   /** keep hargaAgen when the Product Updater re-prices from a new sheet */
   priceLocked: z.boolean().optional(),
@@ -32,7 +34,9 @@ export function toPublic(p: Package): PackagePublic {
     provider: p.provider,
     hargaAgen: p.hargaAgen,
     imageUrl: p.imageUrl,
-    isActive: p.isActive,
+    // a Gangguan package is sent as not active, so every app version greys it and no order for it is accepted
+    isActive: p.isActive && !p.isDisrupted,
+    disrupted: p.isDisrupted,
     sortOrder: p.sortOrder,
   };
 }

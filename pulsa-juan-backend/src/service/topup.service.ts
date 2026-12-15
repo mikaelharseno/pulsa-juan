@@ -7,7 +7,7 @@ import { dayParam, dayRange } from '../lib/dayRange';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { audit } from './audit.service';
 import { assertBankOffered, bankAccounts, getConfig } from './config.service';
-import { pickQrisCode } from './qris.service';
+import { pickQrisCode, qrisNominalLimit } from './qris.service';
 import { changeHutang, creditSaldo } from './saldo.service';
 import { queueAdminAlert, topUpClaimedAlert } from './telegram.service';
 
@@ -33,7 +33,7 @@ export async function createTopUp(agent: Agent, amount: number, bank?: BankCode)
   if (amount < config.topUpMin) throw badRequest(`Top up minimal ${formatRp(config.topUpMin)}`);
   if (amount > config.topUpMax) throw badRequest(`Top up maksimal ${formatRp(config.topUpMax)}`);
   if (bank && bank !== 'QRIS') assertBankOffered(config, bank);
-  if (bank === 'QRIS') assertQrisAllowed(amount, config.qrisMaxAmount);
+  if (bank === 'QRIS') assertQrisAllowed(amount, await qrisNominalLimit(config.qrisMaxAmount));
   const expiresAt = new Date(Date.now() + config.topUpExpiryHours * 3600 * 1000);
 
   const order = await prisma.$transaction(async (tx) => {
@@ -55,7 +55,7 @@ export async function createTopUp(agent: Agent, amount: number, bank?: BankCode)
     let qrisCodeId: string | null = null;
     if (bank === 'QRIS') {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${QRIS_LOCK})`;
-      const qris = await pickQrisCode(tx, total, created.id);
+      const qris = await pickQrisCode(tx, amount, total, created.id);
       if (!qris) throw badRequest('QRIS sedang tidak tersedia. Silakan pilih transfer bank.', 'QRIS_UNAVAILABLE');
       qrisCodeId = qris.id;
     }
@@ -67,7 +67,7 @@ export async function createTopUp(agent: Agent, amount: number, bank?: BankCode)
   return bank ? withBankDetails(order) : order;
 }
 
-/** Refuse QRIS for an amount above StoreConfig.qrisMaxAmount. */
+/** Refuse QRIS for an amount above `qrisMaxAmount`, the qrisNominalLimit the app is told. */
 function assertQrisAllowed(amount: number, qrisMaxAmount: number) {
   if (amount > qrisMaxAmount) {
     throw badRequest(`QRIS tidak tersedia untuk nominal di atas ${formatRp(qrisMaxAmount)}. Silakan pilih transfer bank.`, 'QRIS_OVER_MAX', { qrisMaxAmount });
@@ -80,13 +80,18 @@ async function ownTopUp(agentId: string, id: string) {
   return order;
 }
 
+/**
+ * Agent view of a top-up: the bank account it pays to, or its QRIS image. The QRIS code's own label
+ * (such as "BCA 1") stays with the admins, so agents are sent "QRIS" in its place (meeting 14 Dec).
+ */
 export async function withBankDetails<T extends { bank: BankCode | null; qrisCodeId?: string | null }>(order: T) {
   const config = await getConfig();
   const account = bankAccounts(config, { includeHidden: true }).find((a) => a.bank === order.bank) ?? null;
-  const qris =
+  const code =
     order.bank === 'QRIS' && order.qrisCodeId
-      ? await prisma.qrisCode.findUnique({ where: { id: order.qrisCodeId }, select: { id: true, label: true, imageUrl: true } })
+      ? await prisma.qrisCode.findUnique({ where: { id: order.qrisCodeId }, select: { id: true, imageUrl: true } })
       : null;
+  const qris = code ? { ...code, label: 'QRIS' } : null;
   return { ...order, account, qris };
 }
 
@@ -109,10 +114,10 @@ export async function selectBank(agentId: string, id: string, bank: BankCode) {
     return withBankDetails(updated);
   }
   const { qrisMaxAmount } = await getConfig();
-  assertQrisAllowed(Number(order.amount), qrisMaxAmount);
+  assertQrisAllowed(Number(order.amount), await qrisNominalLimit(qrisMaxAmount));
   const updated = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${QRIS_LOCK})`;
-    const code = await pickQrisCode(tx, base, order.id);
+    const code = await pickQrisCode(tx, Number(order.amount), base, order.id);
     if (!code) throw badRequest('QRIS sedang tidak tersedia. Silakan pilih transfer bank.', 'QRIS_UNAVAILABLE');
     return tx.topUpOrder.update({ where: { id }, data: { bank, qrisCodeId: code.id, adminFee: 0, totalTransfer: base } });
   });
@@ -135,8 +140,8 @@ export async function claimTopUp(agent: Agent, id: string) {
   });
   // re-sending the WhatsApp confirmation must not re-alert the admins
   if (!order.claimedAt) {
-    const details = await withBankDetails(updated);
-    const via = updated.bank === 'QRIS' ? `QRIS${details.qris ? ` (${details.qris.label})` : ''}` : updated.bank;
+    const qrisCode = updated.qrisCodeId ? await prisma.qrisCode.findUnique({ where: { id: updated.qrisCodeId }, select: { label: true } }) : null;
+    const via = updated.bank === 'QRIS' ? `QRIS${qrisCode ? ` (${qrisCode.label})` : ''}` : updated.bank;
     queueAdminAlert(topUpClaimedAlert({ orderNumber: updated.orderNumber, totalTransfer: Number(updated.totalTransfer), bank: via }, agent));
   }
   const config = await getConfig();
@@ -177,7 +182,9 @@ export async function adminListTopUps(q: { status?: string; search?: string; age
   const pageSize = Math.min(q.pageSize ?? 50, 200);
   const where: Prisma.TopUpOrderWhereInput = {};
   if (q.from || q.to) where.createdAt = dayRange(q.from, q.to);
-  if (q.status === 'OPEN' || !q.status) where.status = { in: OPEN };
+  // the default view leaves out open top-ups with no payment method: only apps older than 1.7.0 make
+  // them, the agent can neither pay nor claim one, and each expires on its own
+  if (q.status === 'OPEN' || !q.status) Object.assign(where, { status: { in: OPEN }, bank: { not: null } });
   else if (q.status !== 'ALL') where.status = q.status as TopUpStatus;
   if (q.agentId) where.agentId = q.agentId;
   if (q.search) {

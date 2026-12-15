@@ -54,8 +54,9 @@ export function resolvePackageIds(node: PackagesList, packages: Record<string, P
 }
 
 /**
- * Ordered ids of every package a PackagesList node lists, Aktif ones first and Tidak Aktif ones
- * last; the app shows the Tidak Aktif ones greyed. Only resolvePackageIds' ids can be bought.
+ * Ordered ids of every package a PackagesList node lists, Aktif ones first and the rest last; the app shows
+ * the rest greyed ("Gangguan" packages, or Tidak Aktif ones from an older server). Only resolvePackageIds'
+ * ids can be bought.
  */
 export function listedPackageIds(node: PackagesList, packages: Record<string, PackagePublic>): string[] {
   const all =

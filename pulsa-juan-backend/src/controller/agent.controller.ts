@@ -26,7 +26,7 @@ import {
 } from '../service/agentAuth.service';
 import { claimCommissions, commissionSummary } from '../service/commission.service';
 import * as bon from '../service/bon.service';
-import { qrisEnabled } from '../service/qris.service';
+import { qrisEnabled, qrisNominalLimit } from '../service/qris.service';
 import * as kyc from '../service/kyc.service';
 import * as liveness from '../service/liveness.service';
 import * as referral from '../service/referral.service';
@@ -131,7 +131,7 @@ export const getAgentConfig = asyncHandler(async (req: Request, res: Response) =
   res.json({
     ...publicConfig(config, { mandiri: appAtLeast(req, MANDIRI_APP_VERSION) }),
     // feePercent / feeAbove stay for apps older than 1.5.0; QRIS has no admin fee any more
-    qris: { enabled: qrisOn, feePercent: 0, feeAbove: 0, maxAmount: config.qrisMaxAmount },
+    qris: { enabled: qrisOn, feePercent: 0, feeAbove: 0, maxAmount: await qrisNominalLimit(config.qrisMaxAmount) },
     prefixes,
     configVersion: config.updatedAt.getTime(),
   });

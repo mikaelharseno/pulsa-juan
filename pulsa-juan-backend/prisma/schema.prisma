@@ -518,6 +518,8 @@ model Package {
   /// JENIS from the Product Updater file; the category's chip carries it in the tile tree
   kind         PackageKind?
   isActive     Boolean      @default(true)
+  /// "Gangguan": the app still lists the package, greyed with "Gangguan", and it cannot be bought; an admin sets it, the Product Updater never changes it
+  isDisrupted  Boolean      @default(false)
   /// time the product was archived (gone from the supplier's list but has orders); hidden everywhere and not buyable
   archivedAt   DateTime?
   sortOrder    Int          @default(0)

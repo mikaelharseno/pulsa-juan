@@ -152,6 +152,8 @@ export interface PackagePublic {
   hargaAgen: number;
   imageUrl?: string | null;
   isActive: boolean;
+  /** "Gangguan": listed greyed with that word instead of "Sedang tidak aktif" (app 1.8.0+); isActive is false then */
+  disrupted?: boolean;
   sortOrder: number;
 }
 

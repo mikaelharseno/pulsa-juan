@@ -9,31 +9,32 @@ import { ExportCsvButton } from '../components/ExportCsvButton';
 import { CsvColumn, csvDate } from '../lib/exportCsv';
 import { SortableCell, useTableSort } from '../components/sortableTable';
 
-type Mode = 'AUTO' | 'MANUAL' | 'INACTIVE';
-type Reason = 'OTOMAX' | 'NO_SKU' | 'OTOMAX_OFF' | 'INACTIVE' | 'NO_CODE';
+type Mode = 'AUTO' | 'MANUAL' | 'DISRUPTED' | 'INACTIVE';
+type Reason = 'OTOMAX' | 'NO_SKU' | 'OTOMAX_OFF' | 'DISRUPTED' | 'INACTIVE' | 'NO_CODE';
 
 interface Health { success: number; failed: number; pending: number; lastStatus: string; lastAt: string; lastMessage: string | null }
 interface ProductRow {
   id: string; code: string; name: string; category: string; provider: string | null; supplierName: string | null; supplierSku: string | null; isActive: boolean;
   tile: string; mode: Mode; reason: Reason; health: Health | null;
 }
-interface TileRow { key: string; label: string; groupLabel: string; AUTO: number; MANUAL: number; INACTIVE: number; total: number }
+interface TileRow { key: string; label: string; groupLabel: string; AUTO: number; MANUAL: number; DISRUPTED: number; INACTIVE: number; total: number }
 interface BillerRow { id: string; key: string; name: string; checkCode: string; payCode: string; isActive: boolean; mode: Mode; reason: Reason; lastCheck: { status: string; at: string } | null }
 interface ProductStatus {
   otomax: { enabled: boolean; host: string | null };
   healthDays: number;
-  totals: { AUTO: number; MANUAL: number; INACTIVE: number; total: number };
+  totals: { AUTO: number; MANUAL: number; DISRUPTED: number; INACTIVE: number; total: number };
   tiles: TileRow[];
   packages: ProductRow[];
   billers: BillerRow[];
 }
 
-const MODE_LABEL: Record<Mode, string> = { AUTO: 'Otomatis', MANUAL: 'Manual', INACTIVE: 'Nonaktif' };
-const MODE_COLOR: Record<Mode, 'success' | 'warning' | 'default'> = { AUTO: 'success', MANUAL: 'warning', INACTIVE: 'default' };
+const MODE_LABEL: Record<Mode, string> = { AUTO: 'Otomatis', MANUAL: 'Manual', DISRUPTED: 'Gangguan', INACTIVE: 'Nonaktif' };
+const MODE_COLOR: Record<Mode, 'success' | 'warning' | 'error' | 'default'> = { AUTO: 'success', MANUAL: 'warning', DISRUPTED: 'error', INACTIVE: 'default' };
 const REASON_LABEL: Record<Reason, string> = {
   OTOMAX: 'Via OtomaX',
   NO_SKU: 'Tanpa kode produk OtomaX',
   OTOMAX_OFF: 'OtomaX belum diatur di server',
+  DISRUPTED: 'Gangguan (tampil abu, tidak bisa dibeli)',
   INACTIVE: 'Nonaktif',
   NO_CODE: 'Kode cek / bayar belum diisi',
 };
@@ -49,7 +50,7 @@ function Stat({ label, value, mode, active, onClick }: { label: string; value: n
       sx={{ p: 1.5, minWidth: 130, cursor: 'pointer', border: '2px solid', borderColor: active ? 'primary.main' : 'transparent' }}
     >
       <Typography variant="caption" color="text.secondary">{label}</Typography>
-      <Typography variant="h5" sx={{ fontWeight: 800, color: mode === 'AUTO' ? 'success.main' : mode === 'MANUAL' ? 'warning.dark' : undefined }}>{value}</Typography>
+      <Typography variant="h5" sx={{ fontWeight: 800, color: mode === 'AUTO' ? 'success.main' : mode === 'MANUAL' ? 'warning.dark' : mode === 'DISRUPTED' ? 'error.main' : undefined }}>{value}</Typography>
     </Paper>
   );
 }
@@ -152,7 +153,7 @@ export default function IntegrationStatusPage() {
 
           <Box sx={{ display: 'flex', gap: 1.5, mb: 2, flexWrap: 'wrap' }}>
             <Stat label="Semua paket" value={d.totals.total} active={!mode} onClick={() => setFilter(() => setMode(''))} />
-            {(['AUTO', 'MANUAL', 'INACTIVE'] as Mode[]).map((m) => (
+            {(['AUTO', 'MANUAL', 'DISRUPTED', 'INACTIVE'] as Mode[]).map((m) => (
               <Stat key={m} label={MODE_LABEL[m]} value={d.totals[m]} mode={m} active={mode === m} onClick={() => setFilter(() => setMode(mode === m ? '' : m))} />
             ))}
             {waitingTotal > 0 && (
@@ -165,7 +166,7 @@ export default function IntegrationStatusPage() {
             <Table size="small">
               <TableHead><TableRow>
                 <TableCell>Tile</TableCell><TableCell>Grup</TableCell>
-                <TableCell align="right">Otomatis</TableCell><TableCell align="right">Manual</TableCell><TableCell align="right">Nonaktif</TableCell><TableCell align="right">Total</TableCell>
+                <TableCell align="right">Otomatis</TableCell><TableCell align="right">Manual</TableCell><TableCell align="right">Gangguan</TableCell><TableCell align="right">Nonaktif</TableCell><TableCell align="right">Total</TableCell>
                 <TableCell sx={{ width: 180 }}>% otomatis (aktif)</TableCell>
               </TableRow></TableHead>
               <TableBody>
@@ -181,6 +182,7 @@ export default function IntegrationStatusPage() {
                         {t.MANUAL}
                         {!!waiting.get(t.key) && <Typography variant="caption" color="text.secondary" component="div" title="Punya kode OtomaX; otomatis begitu OtomaX diatur">{waiting.get(t.key)} berkode OtomaX</Typography>}
                       </TableCell>
+                      <TableCell align="right" sx={{ color: t.DISRUPTED ? 'error.main' : undefined }}>{t.DISRUPTED}</TableCell>
                       <TableCell align="right" sx={{ color: 'text.secondary' }}>{t.INACTIVE}</TableCell>
                       <TableCell align="right">{t.total}</TableCell>
                       <TableCell>
@@ -205,11 +207,11 @@ export default function IntegrationStatusPage() {
             </Select>
             <Select size="small" value={mode} onChange={(e) => setFilter(() => setMode(e.target.value as Mode | ''))} displayEmpty>
               <MenuItem value="">Semua status</MenuItem>
-              {(['AUTO', 'MANUAL', 'INACTIVE'] as Mode[]).map((m) => <MenuItem key={m} value={m}>{MODE_LABEL[m]}</MenuItem>)}
+              {(['AUTO', 'MANUAL', 'DISRUPTED', 'INACTIVE'] as Mode[]).map((m) => <MenuItem key={m} value={m}>{MODE_LABEL[m]}</MenuItem>)}
             </Select>
             <Select size="small" value={reason} onChange={(e) => setFilter(() => setReason(e.target.value as Reason | ''))} displayEmpty>
               <MenuItem value="">Semua alasan</MenuItem>
-              {(['OTOMAX', 'NO_SKU', 'OTOMAX_OFF', 'INACTIVE'] as Reason[]).map((r) => <MenuItem key={r} value={r}>{REASON_LABEL[r]}</MenuItem>)}
+              {(['OTOMAX', 'NO_SKU', 'OTOMAX_OFF', 'DISRUPTED', 'INACTIVE'] as Reason[]).map((r) => <MenuItem key={r} value={r}>{REASON_LABEL[r]}</MenuItem>)}
             </Select>
           </Box>
           <Paper sx={{ overflowX: 'auto', mb: 3 }}>

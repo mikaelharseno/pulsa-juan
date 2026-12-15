@@ -8,9 +8,9 @@ import { otomaxConfig } from './fulfillment/otomax';
 // Read-only "is this product automatic?" overview for the dashboard. Uses the
 // same rules as ordering: providerFor (packages) and billerUsable (bills).
 
-export type ProductMode = 'AUTO' | 'MANUAL' | 'INACTIVE';
+export type ProductMode = 'AUTO' | 'MANUAL' | 'DISRUPTED' | 'INACTIVE';
 /** why a product has its mode */
-export type ProductReason = 'OTOMAX' | 'NO_SKU' | 'OTOMAX_OFF' | 'INACTIVE' | 'NO_CODE';
+export type ProductReason = 'OTOMAX' | 'NO_SKU' | 'OTOMAX_OFF' | 'DISRUPTED' | 'INACTIVE' | 'NO_CODE';
 
 export const HEALTH_DAYS = 30;
 const OTHER_TILE = { key: 'OTHER', label: 'Lainnya', groupLabel: 'Lainnya' };
@@ -25,8 +25,9 @@ export function tileKeyFor(category: string, provider: string | null): string {
   return OTHER_TILE.key;
 }
 
-export function packageMode(p: { isActive: boolean; supplierSku: string | null }): { mode: ProductMode; reason: ProductReason } {
+export function packageMode(p: { isActive: boolean; isDisrupted: boolean; supplierSku: string | null }): { mode: ProductMode; reason: ProductReason } {
   if (!p.isActive) return { mode: 'INACTIVE', reason: 'INACTIVE' };
+  if (p.isDisrupted) return { mode: 'DISRUPTED', reason: 'DISRUPTED' };
   if (providerFor(p).mode === 'AUTO') return { mode: 'AUTO', reason: 'OTOMAX' };
   return { mode: 'MANUAL', reason: p.supplierSku ? 'OTOMAX_OFF' : 'NO_SKU' };
 }
@@ -64,19 +65,19 @@ export async function productIntegrationStatus() {
     prisma.package.findMany({
       where: { archivedAt: null },
       orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { code: 'asc' }],
-      select: { id: true, code: true, name: true, category: true, provider: true, supplierName: true, supplierSku: true, isActive: true },
+      select: { id: true, code: true, name: true, category: true, provider: true, supplierName: true, supplierSku: true, isActive: true, isDisrupted: true },
     }),
     otomaxHealth(),
     listBillers(),
   ]);
 
-  const tiles = new Map<string, { key: string; label: string; groupLabel: string; AUTO: number; MANUAL: number; INACTIVE: number; total: number }>();
-  const totals = { AUTO: 0, MANUAL: 0, INACTIVE: 0, total: 0 };
+  const tiles = new Map<string, { key: string; label: string; groupLabel: string; AUTO: number; MANUAL: number; DISRUPTED: number; INACTIVE: number; total: number }>();
+  const totals = { AUTO: 0, MANUAL: 0, DISRUPTED: 0, INACTIVE: 0, total: 0 };
   const rows = packages.map((p) => {
     const { mode, reason } = packageMode(p);
     const tileKey = tileKeyFor(p.category, p.provider);
     const t = PRODUCT_TILES[tileKey] ?? OTHER_TILE;
-    const agg = tiles.get(tileKey) ?? { key: tileKey, label: t.label, groupLabel: t.groupLabel, AUTO: 0, MANUAL: 0, INACTIVE: 0, total: 0 };
+    const agg = tiles.get(tileKey) ?? { key: tileKey, label: t.label, groupLabel: t.groupLabel, AUTO: 0, MANUAL: 0, DISRUPTED: 0, INACTIVE: 0, total: 0 };
     agg[mode]++;
     agg.total++;
     tiles.set(tileKey, agg);

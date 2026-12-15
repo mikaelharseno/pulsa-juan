@@ -79,8 +79,8 @@ export async function treeForAgent(agent: Agent, segmentId: string) {
   const nameBiller = segment.nameCheckBiller;
   const tree = segment.publishedVersion.tree as unknown as SegmentTree;
   const [allPackages, markup] = await Promise.all([packagesForAgent(tree, agent.id), resolveMarkup(agent.id)]);
-  // inactive packages are left out, so every app version hides them instead of showing "Sedang tidak aktif"
-  const packages = Object.fromEntries(Object.entries(allPackages).filter(([, p]) => p.isActive));
+  // Nonaktif packages are left out, so every app version hides them; Gangguan ones stay, greyed and not buyable
+  const packages = Object.fromEntries(Object.entries(allPackages).filter(([, p]) => p.isActive || p.disrupted));
   return {
     segment: {
       id: segment.id,

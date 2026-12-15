@@ -44,7 +44,7 @@ export function QrisCard({ canEdit }: { canEdit: boolean }) {
     <Paper sx={{ p: 2 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>QRIS untuk top up</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        QRIS statis: agen membayar nominal persis (dengan kode unik), tanpa biaya admin. Batas nominal top up via QRIS diatur di "Maks top up via QRIS" di atas. Tiap top up QRIS memakai QRIS aktif dengan "Maks / top up" terkecil yang masih cukup untuk nominalnya, lalu yang paling sedikit terpakai bulan ini dan masih di bawah limit bulanannya.
+        QRIS statis: agen membayar nominal persis (dengan kode unik), tanpa biaya admin. Batas nominal top up via QRIS diatur di "Maks top up via QRIS" di atas; aplikasi hanya menawarkan QRIS sampai "Maks / top up" terbesar di antara QRIS aktif. "Maks / top up" dihitung dari nominal, tanpa kode unik. Tiap top up QRIS memakai QRIS aktif dengan "Maks / top up" terkecil yang masih cukup untuk nominalnya, lalu yang paling sedikit terpakai bulan ini dan masih di bawah limit bulanannya.
       </Typography>
       {rows.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Belum ada QRIS. Opsi QRIS tidak tampil di aplikasi sampai ada QRIS aktif.</Typography>}
       {rows.length > 0 && (
@@ -127,7 +127,7 @@ export function QrisCard({ canEdit }: { canEdit: boolean }) {
             )}
           </Box>
           <TextField size="small" label="Nama QRIS (mis. QRIS Toko A)" value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} sx={{ minWidth: 220 }} />
-          <TextField size="small" label="Maks / top up (Rp)" type="number" placeholder="tanpa batas" helperText="kosong = tanpa batas" value={draft.maxTopUp} onChange={(e) => setDraft({ ...draft, maxTopUp: e.target.value })} sx={{ width: 170 }} />
+          <TextField size="small" label="Maks / top up (Rp)" type="number" placeholder="tanpa batas" helperText="nominal, tanpa kode unik; kosong = tanpa batas" value={draft.maxTopUp} onChange={(e) => setDraft({ ...draft, maxTopUp: e.target.value })} sx={{ width: 170 }} />
           <TextField size="small" label="Limit / bulan (Rp)" type="number" value={draft.monthlyLimit} onChange={(e) => setDraft({ ...draft, monthlyLimit: e.target.value })} sx={{ width: 170 }} />
           <Button variant="outlined" onClick={() => add.mutate()} disabled={!draft.label.trim() || !draft.imageUrl || add.isPending}>Tambah QRIS</Button>
           {add.isError && <Typography color="error" variant="body2" sx={{ alignSelf: 'center' }}>{errMsg(add.error)}</Typography>}

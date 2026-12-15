@@ -16,7 +16,7 @@ export const qrisSchema = z.object({
   label: z.string().trim().min(1).max(60),
   imageUrl: z.string().trim().min(1).max(500),
   monthlyLimit: z.number().int().min(100_000).max(2_000_000_000).default(QRIS_MONTHLY_LIMIT),
-  /** largest single top-up (Rp, transfer total); null = no limit */
+  /** largest single top-up (Rp, nominal without kode unik); null = no limit */
   maxTopUp: z.number().int().min(10_000).max(1_000_000_000).nullable().optional(),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(999).default(0),
@@ -56,11 +56,11 @@ export async function qrisUsage(db: Db, exceptOrderId?: string, now = new Date()
 }
 
 /**
- * The active code for a top-up of `total`: codes whose maxTopUp (if any) and
- * remaining monthly room both fit, smallest maxTopUp first (no limit last),
- * then least used this month, then sortOrder.
+ * The active code for a top-up of nominal `amount` and transfer `total` (amount + kode unik): codes whose
+ * maxTopUp (if any) fits the amount and whose remaining monthly room fits the total, smallest maxTopUp
+ * first (no limit last), then least used this month, then sortOrder.
  */
-export async function pickQrisCode(db: Db, total: number, exceptOrderId?: string) {
+export async function pickQrisCode(db: Db, amount: number, total = amount, exceptOrderId?: string) {
   const codes = await db.qrisCode.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
   if (!codes.length) return null;
   const usage = await qrisUsage(db, exceptOrderId);
@@ -69,12 +69,22 @@ export async function pickQrisCode(db: Db, total: number, exceptOrderId?: string
       const u = usage.get(c.id) ?? { paid: 0, reserved: 0 };
       return { code: c, used: u.paid + u.reserved };
     })
-    .filter((x) => (x.code.maxTopUp == null || total <= x.code.maxTopUp) && x.used + total <= x.code.monthlyLimit)
+    .filter((x) => (x.code.maxTopUp == null || amount <= x.code.maxTopUp) && x.used + total <= x.code.monthlyLimit)
     .sort(
       (a, b) =>
         (a.code.maxTopUp ?? Infinity) - (b.code.maxTopUp ?? Infinity) || a.used - b.used || a.code.sortOrder - b.code.sortOrder,
     );
   return ranked[0]?.code ?? null;
+}
+
+/**
+ * Highest nominal a QRIS top-up can take: StoreConfig.qrisMaxAmount (`configMax`), lowered to the largest
+ * maxTopUp among the active codes when every active code has one, so the app never offers a QRIS that no code takes.
+ */
+export async function qrisNominalLimit(configMax: number) {
+  const codes = await prisma.qrisCode.findMany({ where: { isActive: true }, select: { maxTopUp: true } });
+  if (!codes.length || codes.some((c) => c.maxTopUp == null)) return configMax;
+  return Math.min(configMax, Math.max(...codes.map((c) => c.maxTopUp as number)));
 }
 
 /** Whether any active QRIS code exists (the app shows the option then). */

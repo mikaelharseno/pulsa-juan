@@ -1,4 +1,4 @@
-import { Box, Button, Chip, MenuItem, Paper, Select, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Box, Button, Chip, MenuItem, Paper, Select, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PROVIDERS } from 'pulsa-juan-common';
 import { useState } from 'react';
@@ -13,7 +13,15 @@ import { SortableCell, useTableSort } from '../components/sortableTable';
 
 export interface Pkg {
   id: string; code: string; name: string; description: string | null; category: string; provider: string | null; hargaAgen: number; hargaBeli: number;
-  imageUrl: string | null; supplierName: string | null; supplierSku: string | null; isActive: boolean; sortOrder: number;
+  imageUrl: string | null; supplierName: string | null; supplierSku: string | null; isActive: boolean; isDisrupted: boolean; sortOrder: number;
+}
+/** Type alias for the three statuses a package can have: Aktif, Gangguan (listed greyed, not buyable) or Nonaktif (hidden). */
+type PackageStatus = 'AKTIF' | 'GANGGUAN' | 'NONAKTIF';
+/** Lookup dict from each PackageStatus to its label on the Paket page and in the CSV. */
+const STATUS_LABEL: Record<PackageStatus, string> = { AKTIF: 'Aktif', GANGGUAN: 'Gangguan', NONAKTIF: 'Nonaktif' };
+/** PackageStatus of a package, read from its isActive and isDisrupted. */
+function statusOf(p: Pick<Pkg, 'isActive' | 'isDisrupted'>): PackageStatus {
+  return !p.isActive ? 'NONAKTIF' : p.isDisrupted ? 'GANGGUAN' : 'AKTIF';
 }
 /** Tuple of every Paket CSV column, in table order plus the description. */
 const PACKAGE_CSV: CsvColumn<Pkg>[] = [
@@ -26,10 +34,10 @@ const PACKAGE_CSV: CsvColumn<Pkg>[] = [
   { header: 'Supplier', value: (p) => p.supplierName },
   { header: 'Kode produk OtomaX', value: (p) => p.supplierSku },
   { header: 'Urutan', value: (p) => p.sortOrder },
-  { header: 'Aktif', value: (p) => (p.isActive ? 'Ya' : 'Tidak') },
+  { header: 'Status', value: (p) => STATUS_LABEL[statusOf(p)] },
   { header: 'Deskripsi', value: (p) => p.description },
 ];
-const EMPTY: Partial<Pkg> = { code: '', name: '', category: '', provider: null, hargaAgen: 0, hargaBeli: 0, imageUrl: null, supplierSku: '', supplierName: '', isActive: true, sortOrder: 0 };
+const EMPTY: Partial<Pkg> = { code: '', name: '', category: '', provider: null, hargaAgen: 0, hargaBeli: 0, imageUrl: null, supplierSku: '', supplierName: '', isActive: true, isDisrupted: false, sortOrder: 0 };
 
 export default function PackagesPage() {
   const canDelete = useCan();
@@ -51,7 +59,11 @@ export default function PackagesPage() {
     },
     onSuccess: () => { refresh(); setEdit(null); },
   });
-  const toggle = useMutation({ mutationFn: async (p: Pkg) => (await api.put(`/admin/packages/${p.id}`, { isActive: !p.isActive })).data, onSuccess: refresh });
+  const setStatus = useMutation({
+    mutationFn: async ({ p, status }: { p: Pkg; status: PackageStatus }) =>
+      (await api.put(`/admin/packages/${p.id}`, { isActive: status !== 'NONAKTIF', isDisrupted: status === 'GANGGUAN' })).data,
+    onSuccess: refresh,
+  });
   const del = useMutation({ mutationFn: async (id: string) => api.delete(`/admin/packages/${id}`), onSuccess: refresh });
   const [importOpen, setImportOpen] = useState(false);
   const [csv, setCsv] = useState('');
@@ -83,7 +95,7 @@ export default function PackagesPage() {
             <SortableCell label="Harga beli" sortKey="hargaBeli" sort={sort} onToggle={toggleSort} align="right" />
             <TableCell>Kode produk OtomaX</TableCell>
             <SortableCell label="Urutan" sortKey="sortOrder" sort={sort} onToggle={toggleSort} align="right" />
-            <TableCell>Aktif</TableCell><TableCell />
+            <TableCell>Status</TableCell><TableCell />
           </TableRow></TableHead>
           <TableBody>
             {sorted.map((p) => (
@@ -99,7 +111,12 @@ export default function PackagesPage() {
                   {p.supplierSku && <Chip size="small" label="Otomatis" color="success" variant="outlined" sx={{ ml: 1 }} title="Diproses otomatis via OtomaX bila OtomaX terhubung" />}
                 </TableCell>
                 <TableCell align="right">{p.sortOrder}</TableCell>
-                <TableCell><Switch size="small" checked={p.isActive} disabled={!canEdit} onChange={() => toggle.mutate(p)} /></TableCell>
+                <TableCell>
+                  <Select size="small" value={statusOf(p)} disabled={!canEdit} onChange={(e) => setStatus.mutate({ p, status: e.target.value as PackageStatus })}
+                    sx={{ minWidth: 118, fontSize: 13, color: statusOf(p) === 'GANGGUAN' ? 'warning.dark' : statusOf(p) === 'NONAKTIF' ? 'text.secondary' : undefined }}>
+                    {(Object.keys(STATUS_LABEL) as PackageStatus[]).map((s) => <MenuItem key={s} value={s}>{STATUS_LABEL[s]}</MenuItem>)}
+                  </Select>
+                </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {canEdit && <Button size="small" onClick={() => setEdit(p)}>Edit</Button>}
                   {canDelete && <Button size="small" color="error" onClick={() => window.confirm(`Hapus paket ${p.code}?`) && del.mutate(p.id)}>Hapus</Button>}
