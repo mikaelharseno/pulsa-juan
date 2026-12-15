@@ -19,6 +19,12 @@ export interface Pkg {
 type PackageStatus = 'AKTIF' | 'GANGGUAN' | 'NONAKTIF';
 /** Lookup dict from each PackageStatus to its label on the Paket page and in the CSV. */
 const STATUS_LABEL: Record<PackageStatus, string> = { AKTIF: 'Aktif', GANGGUAN: 'Gangguan', NONAKTIF: 'Nonaktif' };
+/** Lookup dict from each PackageStatus to its text colour in the Status select. */
+const STATUS_COLOR: Record<PackageStatus, string> = { AKTIF: '#111827', GANGGUAN: '#b45309', NONAKTIF: '#6b7280' };
+/** Style of the per-row Status select: a plain browser select, because an MUI Select on each of ~1,700 rows took the page from about 3 s to 44 s to show. */
+const STATUS_SELECT_STYLE: React.CSSProperties = { font: 'inherit', fontSize: 13, padding: '4px 6px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff', minWidth: 110 };
+/** Option elements of the Status select, built once and shared by every row. */
+const STATUS_OPTIONS = (Object.keys(STATUS_LABEL) as PackageStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>);
 /** PackageStatus of a package, read from its isActive and isDisrupted. */
 function statusOf(p: Pick<Pkg, 'isActive' | 'isDisrupted'>): PackageStatus {
   return !p.isActive ? 'NONAKTIF' : p.isDisrupted ? 'GANGGUAN' : 'AKTIF';
@@ -112,10 +118,10 @@ export default function PackagesPage() {
                 </TableCell>
                 <TableCell align="right">{p.sortOrder}</TableCell>
                 <TableCell>
-                  <Select size="small" value={statusOf(p)} disabled={!canEdit} onChange={(e) => setStatus.mutate({ p, status: e.target.value as PackageStatus })}
-                    sx={{ minWidth: 118, fontSize: 13, color: statusOf(p) === 'GANGGUAN' ? 'warning.dark' : statusOf(p) === 'NONAKTIF' ? 'text.secondary' : undefined }}>
-                    {(Object.keys(STATUS_LABEL) as PackageStatus[]).map((s) => <MenuItem key={s} value={s}>{STATUS_LABEL[s]}</MenuItem>)}
-                  </Select>
+                  <select aria-label={`Status ${p.code}`} value={statusOf(p)} disabled={!canEdit} onChange={(e) => setStatus.mutate({ p, status: e.target.value as PackageStatus })}
+                    style={{ ...STATUS_SELECT_STYLE, color: STATUS_COLOR[statusOf(p)] }}>
+                    {STATUS_OPTIONS}
+                  </select>
                 </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {canEdit && <Button size="small" onClick={() => setEdit(p)}>Edit</Button>}
