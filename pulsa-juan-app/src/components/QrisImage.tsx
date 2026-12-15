@@ -12,7 +12,7 @@ import { colors, font } from '../theme';
 // and "Simpan ke galeri" so an agent can scan it from another phone or open it
 // in an e-wallet's "scan from gallery".
 
-async function saveToGallery(url: string, label: string) {
+async function saveToGallery(url: string) {
   if (Platform.OS === 'web') {
     window.open(url, '_blank');
     return 'Gambar dibuka di tab baru';
@@ -20,15 +20,15 @@ async function saveToGallery(url: string, label: string) {
   const perm = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
   if (!perm.granted) throw new Error('Izin galeri ditolak. Izinkan di pengaturan HP untuk menyimpan QRIS.');
   const ext = /\.png(\?|$)/i.test(url) ? 'png' : 'jpg';
-  const safe = label.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'qris';
-  const target = `${FileSystem.cacheDirectory}qris-${safe}-${Date.now()}.${ext}`;
+  const target = `${FileSystem.cacheDirectory}qris-${Date.now()}.${ext}`;
   const file = await FileSystem.downloadAsync(url, target);
   if (file.status !== 200) throw new Error('Gambar QRIS gagal diunduh');
   await MediaLibrary.saveToLibraryAsync(file.uri);
   return 'QRIS tersimpan di galeri';
 }
 
-export function QrisImage({ url, label }: { url: string; label: string }) {
+/** QRIS image of a top-up, with "Perbesar" and "Simpan ke galeri"; the QRIS code's own name is never shown (meeting 14 Dec). */
+export function QrisImage({ url }: { url: string }) {
   const [zoom, setZoom] = useState(false);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -39,7 +39,7 @@ export function QrisImage({ url, label }: { url: string; label: string }) {
     setNote(null);
     setSaving(true);
     try {
-      setNote({ ok: true, text: await saveToGallery(url, label) });
+      setNote({ ok: true, text: await saveToGallery(url) });
     } catch (e) {
       setNote({ ok: false, text: (e as Error).message || 'Gagal menyimpan' });
     } finally {
@@ -64,17 +64,16 @@ export function QrisImage({ url, label }: { url: string; label: string }) {
 
   return (
     <View style={{ alignItems: 'center', marginTop: 12 }}>
-      <Pressable onPress={() => setZoom(true)} accessibilityLabel={`Perbesar QRIS ${label}`}>
-        <Image source={{ uri: url }} style={styles.thumb} contentFit="contain" accessibilityLabel={`QRIS ${label}`} />
+      <Pressable onPress={() => setZoom(true)} accessibilityLabel="Perbesar QRIS">
+        <Image source={{ uri: url }} style={styles.thumb} contentFit="contain" accessibilityLabel="QRIS" />
       </Pressable>
-      <Text style={{ color: colors.ink, fontSize: font.small, fontWeight: '600', marginTop: 6 }}>{label}</Text>
       {actions(false)}
       {note ? <Text style={{ color: note.ok ? colors.tealDark : colors.danger, fontSize: font.small, marginTop: 6 }}>{note.text}</Text> : null}
 
       <Modal visible={zoom} animationType="fade" onRequestClose={() => setZoom(false)}>
         <View style={[styles.full, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }]}>
           <View style={styles.fullHeader}>
-            <Text style={styles.fullTitle} numberOfLines={1}>{label}</Text>
+            <Text style={styles.fullTitle} numberOfLines={1}>QRIS</Text>
             <Pressable onPress={() => setZoom(false)} hitSlop={12} accessibilityLabel="Tutup" testID="qris-close">
               <Ionicons name="close" size={28} color={colors.ink} />
             </Pressable>

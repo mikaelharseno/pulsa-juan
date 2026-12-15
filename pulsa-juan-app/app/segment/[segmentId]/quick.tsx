@@ -210,7 +210,7 @@ export default function QuickPickScreen() {
                   <ListRow
                     label={p.name}
                     detail={p.description}
-                    sublabel={p.isActive ? formatRp(p.hargaAgen + data.markupTotal) : 'Sedang tidak aktif'}
+                    sublabel={p.isActive ? formatRp(p.hargaAgen + data.markupTotal) : p.disrupted ? 'Gangguan' : 'Sedang tidak aktif'}
                     sublabelColor={p.isActive ? colors.tealDark : colors.muted}
                     disabled={!p.isActive}
                     imageUrl={p.imageUrl}

@@ -24,7 +24,7 @@ export default function PackagesListScreen({ node, packages, markupTotal, segmen
               <ListRow
                 label={p.name}
                 detail={p.description}
-                sublabel={p.isActive ? formatRp(p.hargaAgen + markupTotal) : 'Sedang tidak aktif'}
+                sublabel={p.isActive ? formatRp(p.hargaAgen + markupTotal) : p.disrupted ? 'Gangguan' : 'Sedang tidak aktif'}
                 sublabelColor={p.isActive ? colors.tealDark : colors.muted}
                 disabled={!p.isActive}
                 imageUrl={p.imageUrl}

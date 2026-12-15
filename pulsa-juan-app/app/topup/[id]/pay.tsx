@@ -62,7 +62,7 @@ export default function TopUpPayScreen() {
               ? 'Scan QRIS di bawah dari aplikasi e-wallet atau m-banking, ketik nominal persis seperti di bawah, lalu tekan "Saya Sudah Bayar".'
               : 'Transfer ke rekening berikut, lalu tekan "Saya Sudah Bayar". Saldo bertambah setelah pembayaran kami verifikasi.'}
           </Text>
-          {isQris && o.qris ? <QrisImage url={o.qris.imageUrl} label={o.qris.label} /> : null}
+          {isQris && o.qris ? <QrisImage url={o.qris.imageUrl} /> : null}
           {o.account ? (
             <>
               <Text style={{ color: colors.ink, fontSize: font.body, marginTop: 12, fontWeight: '600' }}>
