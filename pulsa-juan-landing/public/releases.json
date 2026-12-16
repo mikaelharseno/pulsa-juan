@@ -1,6 +1,20 @@
 {
-  "latest": "1.7.0",
+  "latest": "1.8.0",
   "releases": [
+    {
+      "version": "1.8.0",
+      "versionCode": 15,
+      "date": "2026-12-16",
+      "file": "/download/pulsa-juan-1.8.0.apk",
+      "sizeBytes": 198047467,
+      "sha256": "edc3c061345920019395a354bf351f78120cf88dc619daa2448e5bdb8fc43f3e",
+      "gitCommit": "41c0a848514ecff676ec90772e44cf62a3909e69",
+      "easBuildId": "9dda064b-2c64-40f8-9e71-02bee0509d14",
+      "notes": [
+        "Paket yang sedang gangguan kini bertuliskan \"Gangguan\" dan tidak bisa dipilih sampai normal kembali",
+        "Halaman bayar QRIS kini hanya menampilkan gambar QRIS, tanpa nama QRIS"
+      ]
+    },
     {
       "version": "1.7.0",
       "versionCode": 14,
