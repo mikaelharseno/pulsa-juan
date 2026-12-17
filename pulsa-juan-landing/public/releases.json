@@ -1,6 +1,20 @@
 {
-  "latest": "1.8.0",
+  "latest": "1.8.1",
   "releases": [
+    {
+      "version": "1.8.1",
+      "versionCode": 16,
+      "date": "2026-12-17",
+      "file": "/download/pulsa-juan-1.8.1.apk",
+      "sizeBytes": 198048287,
+      "sha256": "8a4f7300bc80f0acfa76a0c67be838c638a362a0728a52cd662deeeb3e39ffaa",
+      "gitCommit": "3c1c93bae7b02062517de5f7a64a94e88d3f7fa9",
+      "easBuildId": "b3a7f8df-146e-4452-a605-f0b916f54342",
+      "notes": [
+        "Perbaikan: halaman Pilih Pembayaran kadang menampilkan \"Rekening bank belum tersedia\" padahal bank tersedia. Kini daftar bank dan QRIS dimuat ulang setiap kali halaman dibuka, dan bila gagal dimuat muncul tombol \"Coba lagi\"",
+        "Permintaan yang macet karena koneksi lambat kini berhenti sendiri dengan pesan, tidak memuat terus-menerus"
+      ]
+    },
     {
       "version": "1.8.0",
       "versionCode": 15,
