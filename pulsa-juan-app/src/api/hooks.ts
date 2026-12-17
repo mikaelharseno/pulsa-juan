@@ -64,11 +64,13 @@ export function useMe() {
   });
 }
 
-export function useAgentConfig() {
+/** App settings from the server; `refetchOnMount: 'always'` reloads them each time the calling screen opens. */
+export function useAgentConfig(opts: { refetchOnMount?: 'always' } = {}) {
   return useQuery({
     queryKey: keys.config,
     queryFn: () => get<AgentConfig>('/agent/config'),
     staleTime: 10 * 60 * 1000,
+    refetchOnMount: opts.refetchOnMount ?? true,
     placeholderData: { prefixes: DEFAULT_PREFIXES, bankAccounts: [], cs: { whatsapp: '', telegram: '' }, topUpMin: 10000, topUpMax: 5000000 },
   });
 }

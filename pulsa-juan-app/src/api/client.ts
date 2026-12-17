@@ -12,6 +12,10 @@ function defaultBase(): string {
 }
 
 export const IS_MOCK = process.env.EXPO_PUBLIC_MOCK === '1';
+/** Time limit for one API request; the slowest server call (an OtomaX check) gives up after 15 s. */
+const REQUEST_TIMEOUT_MS = 30_000;
+/** Time limit for one photo upload (KTP, selfie, transfer proof) over a slow connection. */
+const UPLOAD_TIMEOUT_MS = 120_000;
 /** sent as X-App-Version; the server's forced-update gate compares it with the dashboard minimum */
 export const APP_VERSION = Constants.expoConfig?.version ?? '0.0.0';
 export const API_BASE = IS_MOCK ? 'mock (data demo)' : defaultBase();
@@ -63,8 +67,20 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown;
       .join('&');
     if (qs) url += (url.includes('?') ? '&' : '?') + qs;
   }
-  const res = await fetch(url, { ...init, headers, body });
-  const text = await res.text();
+  // Time limit for this request: React Native's fetch has none, so a stalled connection would leave a screen loading forever.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), body instanceof FormData ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(url, { ...init, headers, body, signal: controller.signal });
+    text = await res.text();
+  } catch (e) {
+    if (controller.signal.aborted) throw new Error('Koneksi lambat atau terputus. Coba lagi.');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   let parsed: Record<string, unknown> | null = null;
   try {
     parsed = text ? JSON.parse(text) : null;

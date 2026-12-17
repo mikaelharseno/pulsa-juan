@@ -5,6 +5,10 @@ isi berupa poin `- ` yang ditampilkan di landing page (Riwayat versi), jadi tuli
 Sebelum rilis: naikkan `expo.version` dan `expo.android.versionCode` di `app.json`, tambah bagian
 baru di sini, commit, lalu `npm run release:android`.
 
+## 1.8.1 (versionCode 16) — 2026-12-17
+- Perbaikan: halaman Pilih Pembayaran kadang menampilkan "Rekening bank belum tersedia" padahal bank tersedia. Kini daftar bank dan QRIS dimuat ulang setiap kali halaman dibuka, dan bila gagal dimuat muncul tombol "Coba lagi"
+- Permintaan yang macet karena koneksi lambat kini berhenti sendiri dengan pesan, tidak memuat terus-menerus
+
 ## 1.8.0 (versionCode 15) — 2026-12-15
 - Paket yang sedang gangguan kini bertuliskan "Gangguan" dan tidak bisa dipilih sampai normal kembali
 - Halaman bayar QRIS kini hanya menampilkan gambar QRIS, tanpa nama QRIS
