@@ -25,7 +25,7 @@ import { otomaxCategory, otomaxGroupMapping, PackageKind, PRODUCT_TILES, readOto
 import { Prisma } from '../prisma/generated';
 import { prisma } from '../prisma/client';
 import { audit } from '../src/service/audit.service';
-import { categoryKey, MANAGED_SUPPLIER, resyncTiles, tileOfPackage } from '../src/service/productUpdater.service';
+import { categoryKey, MANAGED_SUPPLIER, resyncTiles, tileOfPackage, tilesWithAktifProducts } from '../src/service/productUpdater.service';
 
 /** OtomaX PPOB check / pay codes per biller key, from Produk-20261205.tsv. */
 const BILLER_CODES = [
@@ -219,6 +219,7 @@ async function main() {
 
   // ---- apply ----
   const owner = await prisma.adminUser.findFirstOrThrow({ where: { role: 'OWNER' }, orderBy: { createdAt: 'asc' } });
+  const tilesWithAktifProductsBefore = await tilesWithAktifProducts();
   await prisma.$transaction(
     async (tx) => {
       if (removeDelete.length) await tx.package.deleteMany({ where: { id: { in: removeDelete.map((p) => p.id) } } });
@@ -238,7 +239,7 @@ async function main() {
   );
   const tiles = new Set<string>([...remove, ...keep, ...restore].map((p) => tileOfPackage(p)?.key ?? '').filter(Boolean));
   add.forEach((a) => tiles.add(a.tile));
-  const segments = await resyncTiles(owner.id, [...tiles]);
+  const segments = await resyncTiles(owner.id, [...tiles], tilesWithAktifProductsBefore);
   await audit(owner.id, 'OTOMAX_CLEANUP', 'Package', 'otomax-cleanup-20261205', {
     tsv: path.basename(tsvPath),
     deleted: removeDelete.length,

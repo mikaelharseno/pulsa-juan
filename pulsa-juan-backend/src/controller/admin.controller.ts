@@ -242,9 +242,10 @@ export const postPackage = asyncHandler(async (req: Request, res: Response) => {
 });
 export const putPackage = asyncHandler(async (req: Request, res: Response) => {
   const input = parse(pkg.packageSchema.partial(), req.body);
+  const tilesWithAktifProductsBefore = await updater.tilesWithAktifProducts();
   const updated = await pkg.updatePackage(req.params.id, input);
   // the Aktif switch can empty a category or bring it back: the tile tree follows
-  if (input.isActive !== undefined) await updater.syncTileOfPackage(req.admin!.adminId, updated);
+  if (input.isActive !== undefined) await updater.syncTileOfPackage(req.admin!.adminId, updated, tilesWithAktifProductsBefore);
   res.json(updated);
 });
 export const deletePackage = asyncHandler(async (req: Request, res: Response) => {

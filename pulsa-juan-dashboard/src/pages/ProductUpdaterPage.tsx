@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Chip, MenuItem, Paper, Select, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { isOtomaxExport, PackageKind, parseKind, PRODUCT_TILES, PROVIDERS } from 'pulsa-juan-common';
+import { isOtomaxExport, PackageKind, parseKind, PRODUCT_TILES, PROVIDERS, readRupiahCell } from 'pulsa-juan-common';
 import { useMemo, useState } from 'react';
 
 import { api, errMsg, fmtDate, fmtRp } from '../api';
@@ -31,7 +31,7 @@ interface PreviewRow {
 interface ExportRow { operator: string; code: string; name: string; category: string; description: string; hargaAgen: number; commission: number; kind: string }
 interface TilePreview { tile: string; provider: Provider | null; label: string; slug: string; categories: number; products: number; errors: string[] }
 interface PreviewResult { rows: PreviewRow[]; summary: Record<Status, number>; tiles?: TilePreview[] }
-interface ApplyResult extends PreviewResult { segments: { tile: string; slug: string; published: boolean; version?: number; categories: number }[] }
+interface ApplyResult extends PreviewResult { segments: { tile: string; slug: string; published: boolean; version?: number; categories: number; isActive: boolean }[] }
 /** One Product Updater history entry; `counts.DEACTIVATED` and `codeType` come from uploads before 6 Dec 2026. */
 interface HistoryRow {
   id: string; fileName: string; createdAt: string; admin: { name: string; email: string } | null;
@@ -77,11 +77,15 @@ function detectTile(sheet: string): string | 'SKIP' {
   return 'SKIP';
 }
 
+/** Smallest HARGA AGEN a sheet may carry: Excel can save a typed 10.000 as 10. */
+const MIN_HARGA_AGEN = 100;
+
 /**
  * Finds the Detail Produk header row (KODE PRODUK, NAMA, KATEGORI …) and reads the rows under it.
  * Columns are matched by their exact names. A HARGA MODAL column is ignored: Harga Modal comes only
  * from the OtomaX TSV, or is typed in the preview for a new product. Blank HARGA AGEN / KOMISI /
- * JENIS cells keep the product's current value.
+ * JENIS cells keep the product's current value. A sheet with an unclear HARGA AGEN or KOMISI is
+ * refused whole, and `problem` lists those cells.
  */
 function parseSheet(name: string, rows: string[][]): ParsedSheet {
   const norm = (s: string) => s.trim().toUpperCase().replace(/\s+/g, ' ');
@@ -93,15 +97,21 @@ function parseSheet(name: string, rows: string[][]): ParsedSheet {
     sku: col(/^KODE/), name: col(/^NAMA/), category: col(/^KATEGORI/), description: col(/^(KET|DESKRIPSI)/),
     agentPrice: col(/^HARGA AGEN$/), commission: col(/^KOMISI$/), kind: col(/^JENIS$/),
   };
-  const toInt = (s: string) => (/^\d+(\.\d+)?$/.test(s.trim()) ? Math.round(Number(s)) : Number(s.replace(/[^\d]/g, '')) || 0);
   const cell = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
-  const optInt = (r: string[], i: number) => (cell(r, i) ? toInt(cell(r, i)) : undefined);
+  const unclearPrices: string[] = [];
+  const optRupiah = (r: string[], i: number, min: number) => {
+    if (!cell(r, i)) return undefined;
+    const rupiah = readRupiahCell(cell(r, i));
+    if (rupiah !== null && rupiah >= min) return rupiah;
+    unclearPrices.push(`${r[c.sku].trim()} ${header[i]} "${cell(r, i)}"`);
+    return undefined;
+  };
   const parsed = rows
     .slice(headerIdx + 1)
     .filter((r) => (r[c.sku] ?? '').trim())
     .map((r) => {
-      const agentPrice = optInt(r, c.agentPrice);
-      const commission = optInt(r, c.commission);
+      const agentPrice = optRupiah(r, c.agentPrice, MIN_HARGA_AGEN);
+      const commission = optRupiah(r, c.commission, 0);
       const kind = parseKind(cell(r, c.kind));
       return {
         sku: r[c.sku].trim(),
@@ -114,6 +124,10 @@ function parseSheet(name: string, rows: string[][]): ParsedSheet {
       };
     });
   const hasHargaModal = header.includes('HARGA MODAL');
+  if (unclearPrices.length) {
+    const more = unclearPrices.length > 5 ? ` dan ${unclearPrices.length - 5} lainnya` : '';
+    return { name, tile: 'SKIP', rows: parsed, problem: `Harga tidak jelas: ${unclearPrices.slice(0, 5).join(', ')}${more}. Tulis angka saja, misalnya 12500, lalu unggah lagi.`, hasHargaModal };
+  }
   return { name, tile: detectTile(name), rows: parsed, problem: parsed.length ? null : 'Tidak ada baris produk', hasHargaModal };
 }
 
@@ -314,7 +328,7 @@ export default function ProductUpdaterPage() {
       {result && (
         <Alert severity="success" sx={{ mb: 2 }}>
           Diterapkan: {result.summary.NEW} baru, {result.summary.PRICE_CHANGED} harga berubah, {result.summary.DETAILS_CHANGED} detail berubah, {result.summary.REACTIVATED} dikembalikan ke app, {result.summary.ARCHIVED} dihapus dari app.{' '}
-          {result.segments.map((sg) => `${sg.slug}: ${sg.published ? `versi ${sg.version} dipublikasikan` : 'tidak berubah'} (${sg.categories} kategori)`).join(' · ')}
+          {result.segments.map((sg) => `${sg.slug}: ${sg.published ? `versi ${sg.version} dipublikasikan` : 'tidak berubah'} (${sg.categories} kategori)${sg.isActive ? '' : ', tile nonaktif'}`).join(' · ')}
         </Alert>
       )}
 

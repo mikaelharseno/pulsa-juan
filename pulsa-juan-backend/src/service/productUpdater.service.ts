@@ -497,8 +497,27 @@ function canonical(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
-/** Ensures the tile's segment exists and publishes a new tree version when it changed. */
-async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: Record<string, string>) {
+/**
+ * Set of the keys of every tile that has an Aktif OtomaX product right now. Read it before a change
+ * to the products: `syncTileSegment` needs it to tell why a tile is off.
+ */
+export async function tilesWithAktifProducts(): Promise<Set<string>> {
+  const active = await prisma.package.findMany({
+    where: { supplierName: { in: MANAGED_SUPPLIERS }, isActive: true, archivedAt: null },
+    distinct: ['provider', 'category'],
+    select: { provider: true, category: true },
+  });
+  return new Set(active.flatMap((p) => tileOfPackage(p)?.key ?? []));
+}
+
+/**
+ * Ensures the tile's segment exists and publishes a new tree version when it changed.
+ * - No Aktif product left: the tile is turned off.
+ * - The tile is off and had no Aktif product before the change (`hadAktifProducts` false): it was
+ *   off for lack of products, so it is turned on.
+ * - The tile is off although it had Aktif products: an admin turned it off, so it stays off.
+ */
+async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: Record<string, string>, hadAktifProducts: boolean) {
   const active = await prisma.package.findMany({
     where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true, archivedAt: null },
     orderBy: { sortOrder: 'asc' },
@@ -509,7 +528,7 @@ async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: 
   let segment = await prisma.segment.findUnique({ where: { slug }, include: { publishedVersion: true } });
   if (active.length === 0) {
     if (segment?.isActive) await prisma.segment.update({ where: { id: segment.id }, data: { isActive: false } });
-    return { tile, slug, published: false, categories: 0 };
+    return { tile, slug, published: false, categories: 0, isActive: false };
   }
   const categories = groupCategories(t, active, { ...publishedLabels(segment?.publishedVersion?.tree), ...categoryLabels });
   const tree = buildTileTree(t, categories);
@@ -519,28 +538,33 @@ async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: 
     segment = await prisma.segment.findUniqueOrThrow({ where: { slug }, include: { publishedVersion: true } });
   }
   const unchanged = canonical(segment.publishedVersion?.tree ?? null) === canonical(tree);
-  if (!segment.isActive) await prisma.segment.update({ where: { id: segment.id }, data: { isActive: true } });
-  if (unchanged) return { tile, slug, published: false, categories: categories.length };
+  const isActive = segment.isActive || !hadAktifProducts;
+  if (isActive !== segment.isActive) await prisma.segment.update({ where: { id: segment.id }, data: { isActive } });
+  if (unchanged) return { tile, slug, published: false, categories: categories.length, isActive };
   await saveDraft(adminId, segment.id, tree);
   const published = await publishSegment(adminId, segment.id);
-  return { tile, slug, published: true, version: published.publishedVersion?.version ?? null, categories: categories.length };
+  return { tile, slug, published: true, version: published.publishedVersion?.version ?? null, categories: categories.length, isActive };
 }
 
 /**
  * Republishes the tile tree of an OtomaX package after the Paket page flips its Aktif switch, so a
  * category whose products are all Tidak Aktif leaves the app and comes back with its first Aktif
- * product. A package of no tile is left alone.
+ * product. A package of no tile is left alone. `tilesWithAktifProductsBefore` is `tilesWithAktifProducts()` read
+ * before the flip.
  */
-export async function syncTileOfPackage(adminId: string, p: { provider: Provider | null; category: string; supplierName: string | null }) {
+export async function syncTileOfPackage(adminId: string, p: { provider: Provider | null; category: string; supplierName: string | null }, tilesWithAktifProductsBefore: Set<string>) {
   if (!p.supplierName || !MANAGED_SUPPLIERS.includes(p.supplierName)) return null;
   const tile = tileOfPackage(p);
-  return tile ? syncTileSegment(adminId, tile, {}) : null;
+  return tile ? syncTileSegment(adminId, tile, {}, tilesWithAktifProductsBefore.has(tile.key)) : null;
 }
 
-/** Republishes the tree of each tile in `tileKeys` from its Aktif packages (a tile left with none is turned off). */
-export async function resyncTiles(adminId: string, tileKeys: string[]) {
+/**
+ * Republishes the tree of each tile in `tileKeys` from its Aktif packages (a tile left with none is
+ * turned off). `tilesWithAktifProductsBefore` is `tilesWithAktifProducts()` read before the packages changed.
+ */
+export async function resyncTiles(adminId: string, tileKeys: string[], tilesWithAktifProductsBefore: Set<string>) {
   const results = [];
-  for (const key of tileKeys) if (PRODUCT_TILES[key]) results.push(await syncTileSegment(adminId, PRODUCT_TILES[key], {}));
+  for (const key of tileKeys) if (PRODUCT_TILES[key]) results.push(await syncTileSegment(adminId, PRODUCT_TILES[key], {}, tilesWithAktifProductsBefore.has(key)));
   return results;
 }
 
@@ -556,6 +580,7 @@ export async function applyUpdate(adminId: string, input: UpdaterInput) {
   if (broken.length) {
     throw badRequest(`Tile ${broken.map((t) => t.slug).join(', ')} tidak valid: ${broken[0].errors[0]}`, 'TILE_INVALID', { tiles });
   }
+  const tilesWithAktifProductsBefore = await tilesWithAktifProducts();
   await prisma.$transaction(async (tx) => {
     for (const u of p.upserts) {
       if (u.existing) await tx.package.update({ where: { id: u.existing.id }, data: u.data });
@@ -567,7 +592,7 @@ export async function applyUpdate(adminId: string, input: UpdaterInput) {
   }, { timeout: 60_000 });
 
   const segments = [];
-  for (const t of p.tiles) segments.push(await syncTileSegment(adminId, t, p.categoryLabels));
+  for (const t of p.tiles) segments.push(await syncTileSegment(adminId, t, p.categoryLabels, tilesWithAktifProductsBefore.has(t.key)));
 
   const record = await prisma.productUpdate.create({
     data: { adminId, fileName: input.fileName, summary: { source: 'DETAIL_PRODUK', counts: summary, priceChanges: priceChanges(p.rows), tiles: p.tiles.map((t) => t.key), segments } as Prisma.InputJsonValue },

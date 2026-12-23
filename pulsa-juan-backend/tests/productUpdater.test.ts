@@ -475,3 +475,41 @@ describe('the file as the price list (meeting 26 Nov 2026)', () => {
     expect(home.body.segments.find((s: { slug: string }) => s.slug === 'sms')).toMatchObject({ routeByOperator: true, openKind: 'SMS' });
   });
 });
+
+describe('a tile an admin turned off (23 Dec 2026)', () => {
+  const VFF5 = { provider: null, tile: 'FF', sku: 'VFF5', name: 'Free Fire 5 Diamond', category: 'Diamond', cost: 1400, agentPrice: 1900 };
+  const VFF12 = { ...VFF5, sku: 'VFF12', name: 'Free Fire 12 Diamond', cost: 2600, agentPrice: 3100 };
+  const upload = async (admin: string, rows: unknown[]) => (await request(app).post('/api/admin/product-updater/apply').set(auth(admin)).send(body(rows)).expect(200)).body;
+  const freeFire = () => prisma.segment.findUniqueOrThrow({ where: { slug: 'free-fire' } });
+  const setStatus = async (admin: string, code: string, isActive: boolean) => {
+    const p = await prisma.package.findUniqueOrThrow({ where: { code } });
+    await request(app).put(`/api/admin/packages/${p.id}`).set(auth(admin)).send({ isActive }).expect(200);
+  };
+
+  it('stays off through an upload and a product status change, and its tree still follows', async () => {
+    const admin = await adminToken();
+    expect((await upload(admin, [VFF5])).segments).toMatchObject([{ slug: 'free-fire', published: true, isActive: true }]);
+    await request(app).put(`/api/admin/segments/${(await freeFire()).id}`).set(auth(admin)).send({ isActive: false }).expect(200);
+
+    expect((await upload(admin, [VFF5])).segments).toMatchObject([{ slug: 'free-fire', published: false, isActive: false }]);
+    const versionBefore = (await freeFire()).publishedVersionId;
+    expect((await upload(admin, [VFF5, { ...VFF12, category: 'Membership' }])).segments).toMatchObject([{ published: true, categories: 2, isActive: false }]);
+    expect((await freeFire()).publishedVersionId).not.toBe(versionBefore);
+
+    await setStatus(admin, 'VFF12', false);
+    expect((await freeFire()).isActive).toBe(false);
+    await setStatus(admin, 'VFF12', true);
+    expect((await freeFire()).isActive).toBe(false);
+  });
+
+  it('a tile turned off because its products ran out comes back with the first Aktif one', async () => {
+    const admin = await adminToken();
+    await request(app).put(`/api/admin/segments/${(await freeFire()).id}`).set(auth(admin)).send({ isActive: true }).expect(200);
+    await setStatus(admin, 'VFF5', false);
+    expect((await freeFire()).isActive).toBe(true);
+    await setStatus(admin, 'VFF12', false);
+    expect((await freeFire()).isActive).toBe(false);
+    await setStatus(admin, 'VFF5', true);
+    expect((await freeFire()).isActive).toBe(true);
+  });
+});
