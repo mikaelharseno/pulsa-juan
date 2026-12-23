@@ -21,7 +21,7 @@ export function parseRp(input: string): number {
  * Reads one price cell of an uploaded sheet as whole rupiah.
  * - A dot or comma before each group of three digits is a thousands separator: "12.500" and "12,500" are 12500.
  * - Decimals after an amount of 1000 or more are rounded: "12.500,00" and "12500.4" are 12500.
- * - Anything else is null, because the amount is unclear: "12.5" is what Excel saves when someone types 12.500.
+ * - Anything else is null, because the amount is unclear: Excel can save a typed 12.500 as "12.5".
  */
 export function readRupiahCell(cell: string): number | null {
   const s = cell.trim().replace(/^(rp|idr)\.?/i, '').replace(/[.,]-+$/, '').replace(/\s/g, '');
