@@ -238,15 +238,26 @@ export const getPackageCategories = asyncHandler(async (_req: Request, res: Resp
   res.json({ categories: await pkg.listCategories() });
 });
 export const postPackage = asyncHandler(async (req: Request, res: Response) => {
-  res.status(201).json(await pkg.createPackage(parse(pkg.packageSchema, req.body)));
+  const input = parse(pkg.packageSchema, req.body);
+  const tilesWithAktifProductsBefore = await updater.tilesWithAktifProducts();
+  const created = await pkg.createPackage(input);
+  if (input.extraCategories?.length) await updater.syncTileOfPackage(req.admin!.adminId, created, tilesWithAktifProductsBefore);
+  res.status(201).json(created);
 });
 export const putPackage = asyncHandler(async (req: Request, res: Response) => {
   const input = parse(pkg.packageSchema.partial(), req.body);
   const tilesWithAktifProductsBefore = await updater.tilesWithAktifProducts();
   const updated = await pkg.updatePackage(req.params.id, input);
-  // the Aktif switch can empty a category or bring it back: the tile tree follows
-  if (input.isActive !== undefined) await updater.syncTileOfPackage(req.admin!.adminId, updated, tilesWithAktifProductsBefore);
+  // the Aktif switch or the extra categories can empty a category or bring it back: the tile tree follows
+  if (input.isActive !== undefined || input.extraCategories !== undefined) await updater.syncTileOfPackage(req.admin!.adminId, updated, tilesWithAktifProductsBefore);
   res.json(updated);
+});
+export const postPackageMove = asyncHandler(async (req: Request, res: Response) => {
+  const tilesWithAktifProductsBefore = await updater.tilesWithAktifProducts();
+  const moved = await pkg.movePackage(req.params.id, parse(pkg.movePackageSchema, req.body));
+  // a new first product can change the order of the tile's categories
+  await updater.syncTileOfPackage(req.admin!.adminId, moved, tilesWithAktifProductsBefore);
+  res.status(204).end();
 });
 export const deletePackage = asyncHandler(async (req: Request, res: Response) => {
   await pkg.deletePackage(req.params.id);

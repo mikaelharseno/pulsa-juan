@@ -69,6 +69,7 @@ router.get('/packages/categories', allow('PRODUCT'), c.getPackageCategories);
 router.post('/packages', allow('PRODUCT'), c.postPackage);
 router.post('/packages/import', allow('PRODUCT'), c.postPackagesImport);
 router.put('/packages/:id', allow('PRODUCT'), c.putPackage);
+router.post('/packages/:id/move', allow('PRODUCT'), c.postPackageMove);
 router.delete('/packages/:id', allow(), c.deletePackage);
 router.get('/pricing', allow('HARGA'), c.getPricing);
 router.put('/pricing', allow('HARGA'), c.putPricing);

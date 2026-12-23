@@ -2,7 +2,7 @@ import { DEFAULT_PREFIXES } from '../src/phone';
 import { SEED_PACKAGES, SEED_SEGMENTS } from '../src/seedTrees';
 import { hasBlockingErrors, validateTreeStructure } from '../src/tree/schema';
 import { FlowStep, PackagePublic, SegmentTree, WalkContext } from '../src/tree/types';
-import { computeTotal, describeSteps, walkPath } from '../src/tree/walk';
+import { computeTotal, describeSteps, listedPackageIds, packagesInCategory, resolvePackageIds, walkPath } from '../src/tree/walk';
 
 const packages: Record<string, PackagePublic> = Object.fromEntries(
   SEED_PACKAGES.map((p, i) => [
@@ -152,5 +152,44 @@ describe('walkPath + computeTotal', () => {
     expect(computeTotal(steps, tree, ctx, 0, { customerId: '123456789012', amountDue: 160000, adminFee: 2500 }).total).toBe(162500);
     const mismatch = walkPath(tree, [steps[0], { ...steps[1], customerId: '999' } as FlowStep], ctx);
     expect(mismatch.ok).toBe(false);
+  });
+});
+
+describe('extra categories of a package', () => {
+  const pkg = (id: string, sortOrder: number, hargaAgen: number, more: Partial<PackagePublic> = {}): PackagePublic => ({ id, code: id, name: id, category: 'TELKOMSEL_PULSA', hargaAgen, isActive: true, sortOrder, ...more });
+  const inPromo = (sortOrder: number) => ({ extraCategories: [{ category: 'TELKOMSEL_PROMO', sortOrder }] });
+  const list = (category: string) => ({ id: 'pk', type: 'PackagesList' as const, title: 'x', source: { kind: 'CATEGORY' as const, category }, nextId: null });
+  const all = Object.fromEntries(
+    [
+      pkg('S5', 1, 6200, inPromo(9)),
+      pkg('S10', 2, 10900, inPromo(1)),
+      pkg('S20', 3, 20800),
+      pkg('S25', 4, 25400, { isActive: false, disrupted: true, ...inPromo(2) }),
+      pkg('TDP', 5, 19000, { category: 'TELKOMSEL_PROMO' }),
+    ].map((p) => [p.id, p]),
+  );
+
+  it('lists a package in its main and its extra category, each in its own order', () => {
+    expect(packagesInCategory(all, 'TELKOMSEL_PULSA').map((p) => p.id)).toEqual(['S5', 'S10', 'S20', 'S25']);
+    expect(packagesInCategory(all, 'TELKOMSEL_PROMO').map((p) => p.id)).toEqual(['S10', 'S25', 'TDP', 'S5']);
+    expect(packagesInCategory(all, 'TELKOMSEL_LAIN')).toEqual([]);
+  });
+  it('a Gangguan package is listed last there and cannot be picked', () => {
+    expect(resolvePackageIds(list('TELKOMSEL_PROMO'), all)).toEqual(['S10', 'TDP', 'S5']);
+    expect(listedPackageIds(list('TELKOMSEL_PROMO'), all)).toEqual(['S10', 'TDP', 'S5', 'S25']);
+  });
+  it('the same position puts the cheaper package first', () => {
+    const tie = { a: pkg('a', 1, 9000, inPromo(3)), b: pkg('b', 7, 5000, inPromo(3)) };
+    expect(packagesInCategory(tie, 'TELKOMSEL_PROMO').map((p) => p.id)).toEqual(['b', 'a']);
+  });
+  it('a category that only has extra packages counts as filled', () => {
+    const phone = { id: 'phone', type: 'PhoneNumberInput' as const, title: 'x', label: 'Nomor HP', allowedProviders: null, branches: {}, defaultChildId: 'pk' };
+    const tree = (category: string) => ({ schemaVersion: 1, rootId: 'phone', nodes: { phone, pk: list(category) } });
+    const blocking = (category: string, packages: Record<string, PackagePublic>) => hasBlockingErrors(validateTreeStructure(tree(category), { strict: true, packages }));
+    expect(blocking('TELKOMSEL_PROMO', { S10: all.S10 })).toBe(false);
+    expect(blocking('TELKOMSEL_PROMO', { S20: all.S20 })).toBe(true);
+    // S25 is Gangguan: still listed, greyed
+    expect(blocking('TELKOMSEL_PROMO', { S25: all.S25 })).toBe(false);
+    expect(blocking('TELKOMSEL_PROMO', { S25: { ...all.S25, disrupted: false } })).toBe(true);
   });
 });

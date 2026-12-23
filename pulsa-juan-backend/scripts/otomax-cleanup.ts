@@ -20,12 +20,12 @@
 import fs from 'fs';
 import path from 'path';
 
-import { otomaxCategory, otomaxGroupMapping, PackageKind, PRODUCT_TILES, readOtomaxExport } from 'pulsa-juan-common';
+import { otomaxCategory, otomaxGroupMapping, PackageKind, PRODUCT_TILES, readOtomaxExport, tileOfPackage } from 'pulsa-juan-common';
 
 import { Prisma } from '../prisma/generated';
 import { prisma } from '../prisma/client';
 import { audit } from '../src/service/audit.service';
-import { categoryKey, MANAGED_SUPPLIER, resyncTiles, tileOfPackage, tilesWithAktifProducts } from '../src/service/productUpdater.service';
+import { categoryKey, MANAGED_SUPPLIER, resyncTiles, tilesWithAktifProducts } from '../src/service/productUpdater.service';
 
 /** OtomaX PPOB check / pay codes per biller key, from Produk-20261205.tsv. */
 const BILLER_CODES = [

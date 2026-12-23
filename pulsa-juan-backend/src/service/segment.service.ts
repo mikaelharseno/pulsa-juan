@@ -2,6 +2,8 @@ import {
   PACKAGE_KINDS,
   hasBlockingErrors,
   outgoingIds,
+  PackagePublic,
+  packagesInCategory,
   SegmentTree,
   TreeError,
   TreeNode,
@@ -70,6 +72,23 @@ export async function listSegmentsForAgent() {
   return { segments: rows, groups };
 }
 
+/**
+ * `tree` as the installed apps can read it: apps up to 1.8.1 only know a package's main category, so a
+ * package list of a category that also has extra packages is sent as the ordered ids of its packages.
+ * Every other node is sent as it is.
+ */
+function listExtraCategoriesById(tree: SegmentTree, packages: Record<string, PackagePublic>): SegmentTree {
+  const withExtras = new Set(Object.values(packages).flatMap((p) => p.extraCategories?.map((e) => e.category) ?? []));
+  if (!withExtras.size) return tree;
+  const nodes = Object.fromEntries(
+    Object.entries(tree.nodes).map(([id, node]) => {
+      if (node.type !== 'PackagesList' || node.source.kind !== 'CATEGORY' || !withExtras.has(node.source.category)) return [id, node];
+      return [id, { ...node, source: { kind: 'IDS' as const, packageIds: packagesInCategory(packages, node.source.category).map((p) => p.id) } }];
+    }),
+  );
+  return { ...tree, nodes };
+}
+
 export async function treeForAgent(agent: Agent, segmentId: string) {
   const segment = await prisma.segment.findFirst({
     where: { OR: [{ id: segmentId }, { slug: segmentId }], isActive: true },
@@ -94,7 +113,7 @@ export async function treeForAgent(agent: Agent, segmentId: string) {
     },
     treeVersion: segment.publishedVersion.version,
     treeVersionId: segment.publishedVersion.id,
-    tree,
+    tree: listExtraCategoriesById(tree, packages),
     packages,
     markupTotal: markup.markupTotal,
   };

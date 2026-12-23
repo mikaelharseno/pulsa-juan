@@ -16,6 +16,7 @@ import {
   PROVIDERS,
   SegmentTree,
   TreeNode,
+  packagesInCategory,
 } from 'pulsa-juan-common';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -124,7 +125,7 @@ export function PackagesListForm({ node, ctx, onChange }: P<PackagesList>) {
           <MenuItem value="IDS">Pilih paket satu per satu</MenuItem>
         </Select>
         {src.kind === 'CATEGORY' ? (
-          <Autocomplete size="small" freeSolo sx={{ flex: 1 }} options={ctx.categories} value={src.category} onInputChange={(_, v) => onChange({ ...node, source: { kind: 'CATEGORY', category: v.toUpperCase() } })} renderInput={(p) => <TextField {...p} label="Kategori" helperText={`${pkgs.filter((x) => x.category === src.category && x.isActive).length} paket aktif`} />} />
+          <Autocomplete size="small" freeSolo sx={{ flex: 1 }} options={ctx.categories} value={src.category} onInputChange={(_, v) => onChange({ ...node, source: { kind: 'CATEGORY', category: v.toUpperCase() } })} renderInput={(p) => <TextField {...p} label="Kategori" helperText={`${packagesInCategory(ctx.packages, src.category).filter((x) => x.isActive).length} paket aktif`} />} />
         ) : (
           <Autocomplete size="small" multiple sx={{ flex: 1 }} options={pkgs} getOptionLabel={(p) => `${p.code} — ${p.name} (Rp ${p.hargaAgen})`} value={src.packageIds.map((id) => ctx.packages[id]).filter(Boolean)} onChange={(_, v) => onChange({ ...node, source: { kind: 'IDS', packageIds: v.map((p) => p.id) } })} renderInput={(p) => <TextField {...p} label="Paket" />} />
         )}

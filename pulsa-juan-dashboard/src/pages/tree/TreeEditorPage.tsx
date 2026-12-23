@@ -26,7 +26,7 @@ export default function TreeEditorPage() {
   const seg = useQuery({ queryKey: ['admin-segment', id], queryFn: async () => (await api.get<SegmentDetail>(`/admin/segments/${id}`)).data });
   const allPackages = useQuery({ queryKey: ['admin-packages', '', ''], queryFn: async () => (await api.get<{ packages: PackagePublic[] }>('/admin/packages')).data.packages });
   const packages = useMemo(() => Object.fromEntries((allPackages.data ?? []).map((p) => [p.id, p])), [allPackages.data]);
-  const categories = useMemo(() => Array.from(new Set((allPackages.data ?? []).map((p) => p.category))).sort(), [allPackages.data]);
+  const categories = useMemo(() => Array.from(new Set((allPackages.data ?? []).flatMap((p) => [p.category, ...(p.extraCategories ?? []).map((e) => e.category)]))).sort(), [allPackages.data]);
 
   const history = useTreeHistory(null);
   const { tree, set, reset, undo, redo, canUndo, canRedo } = history;

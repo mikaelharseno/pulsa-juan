@@ -9,7 +9,7 @@ import {
   TreeError,
   TreeNode,
 } from './types';
-import { isPriceable, outgoingIds } from './walk';
+import { isPriceable, outgoingIds, packagesInCategory } from './walk';
 
 // ---- per-node structural schemas (zod) ----
 
@@ -269,7 +269,8 @@ export function validateTreeStructure(input: unknown, opts: ValidateOptions = {}
         }
       } else {
         const category = node.source.category;
-        if (!Object.values(opts.packages).some((p) => p.category === category && p.isActive)) {
+        // a Gangguan package counts: the app lists it greyed
+        if (!packagesInCategory(opts.packages, category).some((p) => p.isActive || p.disrupted)) {
           push({ nodeId: node.id, field: 'source', severity: 'error', message: `Kategori "${category}" tidak punya paket aktif pada node "${node.id}"` });
         }
       }

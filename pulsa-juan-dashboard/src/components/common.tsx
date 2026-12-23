@@ -64,12 +64,13 @@ export function ConfirmDialog({
       <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
       <DialogContent dividers>
         {children}
-        {error && (
-          <Alert severity="error" sx={{ mt: 2 }}>
-            {error}
-          </Alert>
-        )}
       </DialogContent>
+      {/* outside the scrolling part, so it shows in a long form too */}
+      {error && (
+        <Alert severity="error" sx={{ mx: 3, mt: 2 }}>
+          {error}
+        </Alert>
+      )}
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>
           Batal

@@ -80,3 +80,10 @@ export const PRODUCT_TILES: Record<string, ProductTile> = {
 export function productTile(key: string): ProductTile | null {
   return PRODUCT_TILES[key] ?? null;
 }
+
+/** The tile a stored package belongs to (operator, else the longest tile key its category starts with). */
+export function tileOfPackage(p: { provider: Provider | null; category: string }): ProductTile | null {
+  if (p.provider) return PRODUCT_TILES[p.provider] ?? null;
+  const keys = Object.keys(PRODUCT_TILES).filter((k) => !PRODUCT_TILES[k].operator && p.category.startsWith(`${k}_`));
+  return keys.length ? PRODUCT_TILES[keys.sort((a, b) => b.length - a.length)[0]] : null;
+}

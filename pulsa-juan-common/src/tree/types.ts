@@ -140,13 +140,22 @@ export interface SegmentTree {
   nodes: Record<NodeId, TreeNode>;
 }
 
+/** A category a package has besides its main one, with the package's position in it. */
+export interface ExtraCategory {
+  category: string;
+  sortOrder: number;
+}
+
 /** Package as served to the app (never includes hargaBeli). */
 export interface PackagePublic {
   id: string;
   code: string;
   name: string;
   description?: string | null;
+  /** main category */
   category: string;
+  /** set only on a package that has more categories than its main one */
+  extraCategories?: ExtraCategory[];
   provider?: Provider | null;
   /** Debited from saldo. Already includes the agent's referral markup when served by /agent/segments/:id/tree. */
   hargaAgen: number;
@@ -154,6 +163,7 @@ export interface PackagePublic {
   isActive: boolean;
   /** "Gangguan": listed greyed with that word instead of "Sedang tidak aktif" (app 1.8.0+); isActive is false then */
   disrupted?: boolean;
+  /** position in the main category */
   sortOrder: number;
 }
 

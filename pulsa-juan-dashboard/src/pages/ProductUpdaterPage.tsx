@@ -258,6 +258,7 @@ export default function ProductUpdaterPage() {
             <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>CSV Detail Produk</Typography>
             <Typography variant="body2" color="text.secondary">
               Kolom: OPERATOR, KODE PRODUK, NAMA, KATEGORI, KET, HARGA AGEN, KOMISI, JENIS (Pulsa / SMS / Telepon). Satu sheet per operator / tile, atau kolom OPERATOR di CSV.
+              Lebih dari satu kategori: pisahkan dengan | (contoh: Pulsa | Promo); yang pertama adalah kategori utama.
               Sel kosong = nilai produk tetap. Produk di tile yang sama yang tidak ada di file dihapus dari app. Produk baru wajib diisi Harga Modal di pratinjau.
             </Typography>
           </Box>

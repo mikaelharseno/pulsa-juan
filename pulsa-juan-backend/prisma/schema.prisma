@@ -494,11 +494,24 @@ model SegmentTreeVersion {
   @@unique([segmentId, version])
 }
 
+/// A kategori a package has besides its main one (Package.category), in the same tile
+model PackageExtraCategory {
+  packageId String
+  package   Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  category  String
+  /// position in this kategori
+  sortOrder Int     @default(0)
+
+  @@id([packageId, category])
+  @@index([category])
+}
+
 model Package {
   id           String       @id @default(cuid())
   code         String       @unique
   name         String
   description  String?
+  /// main kategori; the others are in extraCategories
   category     String
   provider     Provider?
   /// debited from the agent's saldo
@@ -522,10 +535,12 @@ model Package {
   isDisrupted  Boolean      @default(false)
   /// time the product was archived (gone from the supplier's list but has orders); hidden everywhere and not buyable
   archivedAt   DateTime?
+  /// position in the main kategori
   sortOrder    Int          @default(0)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
+  extraCategories PackageExtraCategory[]
   transactions    Transaction[]
   agentSellPrices AgentSellPrice[]
   agentOverrides  AgentPackageOverride[]

@@ -1,11 +1,12 @@
 import crypto from 'crypto';
-import { formatRp, PACKAGE_KINDS, PackageKind, PRODUCT_TILES, ProductTile, PROVIDERS, SegmentTree, TreeNode, validateTreeStructure } from 'pulsa-juan-common';
+import { ExtraCategory, formatRp, PACKAGE_KINDS, PackageKind, PRODUCT_TILES, ProductTile, PROVIDERS, SegmentTree, tileOfPackage, TreeNode, validateTreeStructure } from 'pulsa-juan-common';
 import { z } from 'zod';
 
 import { Package, Prisma, Provider } from '../../prisma/generated';
 import { prisma } from '../../prisma/client';
 import { badRequest } from '../lib/errors';
 import { audit } from './audit.service';
+import { includeExtraCategories, MAX_EXTRA_CATEGORIES, PackageWithExtras, tileScope } from './package.service';
 import { createSegment, publishSegment, saveDraft } from './segment.service';
 
 // Product Updater, two uploads (meeting 5 Dec 2026):
@@ -42,8 +43,8 @@ const rowSchema = z.object({
     .optional(),
   sku: z.string().trim().min(1).max(40),
   name: z.string().trim().min(1).max(200),
-  // raw KATEGORI text; the stored category key is shortened to 60 by categoryKey()
-  category: z.string().trim().min(1).max(200),
+  // raw KATEGORI text, "Pulsa | Promo" for more than one; each stored category key is shortened to 60 by categoryKey()
+  category: z.string().trim().min(1).max(800),
   description: z.string().trim().max(1000).optional().nullable(),
   /** Harga Modal of a new product, typed in the preview; ignored for a product the app already has */
   cost: z.number().int().min(0).nullable().optional(),
@@ -77,7 +78,9 @@ export interface PreviewRow {
   tile: string;
   provider: Provider | null;
   name: string;
+  /** main category */
   category: string;
+  /** labels of the main and extra categories, as KATEGORI writes them */
   categoryLabel: string;
   status: RowStatus;
   cost: number | null;
@@ -114,14 +117,21 @@ export function categoryKey(tile: string, kategori: string) {
   return fit(`${tile}_${slug}`, 60);
 }
 
+/** Separator between the categories in a KATEGORI cell. */
+const KATEGORI_SEPARATOR = '|';
+
+/** The KATEGORI texts of one cell, main category first; a category written twice counts once. */
+export function splitKategori(tile: string, cell: string): string[] {
+  const textByKey = new Map<string, string>();
+  for (const text of cell.split(KATEGORI_SEPARATOR).map((t) => t.trim()).filter(Boolean)) {
+    if (!textByKey.has(categoryKey(tile, text))) textByKey.set(categoryKey(tile, text), text);
+  }
+  return textByKey.size ? [...textByKey.values()] : [cell.trim()];
+}
+
 /** Row → its tile (rows from operator sheets only carry the provider). */
 function rowTile(r: { tile?: string | null; provider?: Provider | null }): ProductTile {
   return PRODUCT_TILES[(r.tile ?? r.provider)!];
-}
-
-/** Packages a tile owns. */
-function tileScope(t: ProductTile): Prisma.PackageWhereInput {
-  return t.operator ? { provider: t.operator } : { provider: null, category: { startsWith: `${t.key}_` } };
 }
 
 function inTile(p: { provider: Provider | null; category: string }, t: ProductTile) {
@@ -148,10 +158,30 @@ export function categoryLabel(kategori: string) {
 interface Planned {
   rows: PreviewRow[];
   /** each package to write, with `active` = whether it is Aktif after the apply (tile trees list only those) */
-  upserts: { existing: Package | null; tile: string; active: boolean; data: Prisma.PackageCreateInput }[];
+  upserts: { existing: PackageWithExtras | null; tile: string; active: boolean; data: Prisma.PackageCreateInput; extraCategories: ExtraCategory[] }[];
   archive: Package[];
   tiles: ProductTile[];
   categoryLabels: Record<string, string>;
+}
+
+/** Whether two lists of extra categories name the same categories, in any order. */
+function sameCategories(a: ExtraCategory[], b: ExtraCategory[]) {
+  return a.length === b.length && a.every((x) => b.some((y) => y.category === x.category));
+}
+
+/** Stand-in sortOrder of an extra category that `numberNewExtraCategories` still has to number. */
+const NOT_NUMBERED = Number.MIN_SAFE_INTEGER;
+
+/** Number the new extra categories of one tile's upserts, in file order, after the highest sortOrder of those upserts. */
+function numberNewExtraCategories(upserts: Planned['upserts']) {
+  const extras = upserts.flatMap((u) => u.extraCategories);
+  let last = Math.max(0, ...upserts.map((u) => u.data.sortOrder ?? 0), ...extras.map((e) => e.sortOrder));
+  for (const e of extras) if (e.sortOrder === NOT_NUMBERED) e.sortOrder = ++last;
+}
+
+/** Label of a stored category key when no tile tree or file names it: TELKOMSEL_DATA_FLASH → "Data Flash". */
+function labelOfCategoryKey(t: ProductTile, category: string) {
+  return categoryLabel(category.replace(`${t.key}_`, '').replace(/_/g, ' '));
 }
 
 async function plan(input: UpdaterInput): Promise<Planned> {
@@ -159,6 +189,7 @@ async function plan(input: UpdaterInput): Promise<Planned> {
   const codes = input.rows.map((r) => r.sku);
   const existingRows = await prisma.package.findMany({
     where: { OR: [{ code: { in: codes } }, ...tiles.map((t) => ({ supplierName: MANAGED_SUPPLIER, archivedAt: null, ...tileScope(t) }))] },
+    include: includeExtraCategories,
   });
   const byCode = new Map(existingRows.map((p) => [p.code, p]));
 
@@ -171,9 +202,9 @@ async function plan(input: UpdaterInput): Promise<Planned> {
   for (const r of input.rows) {
     const tile = rowTile(r);
     const provider = tile.operator ?? null;
-    const category = categoryKey(tile.key, r.category);
-    const label = categoryLabel(r.category);
-    categoryLabels[category] = label;
+    const kategori = splitKategori(tile.key, r.category);
+    const [category, ...extraKeys] = kategori.map((k) => categoryKey(tile.key, k));
+    for (const k of kategori) categoryLabels[categoryKey(tile.key, k)] = categoryLabel(k);
     const code = r.sku;
     const existing = byCode.get(code) ?? null;
     const base: PreviewRow = {
@@ -182,7 +213,7 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       provider,
       name: r.name,
       category,
-      categoryLabel: label,
+      categoryLabel: kategori.map(categoryLabel).join(` ${KATEGORI_SEPARATOR} `),
       status: 'ERROR',
       cost: existing?.hargaBeli ?? (r.cost || null),
       oldCost: existing?.hargaBeli ?? null,
@@ -218,6 +249,10 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       continue;
     }
     const commission = r.commission ?? existing?.commission ?? DEFAULT_COMMISSION;
+    if (extraKeys.length > MAX_EXTRA_CATEGORIES) {
+      rows.push({ ...base, error: `Maksimal ${MAX_EXTRA_CATEGORIES} kategori tambahan` });
+      continue;
+    }
     const kind: PackageKind | null = r.kind === 'NONE' ? null : r.kind ?? existing?.kind ?? null;
     sortByTile[tile.key] = (sortByTile[tile.key] ?? 0) + 1;
     const restored = !!existing?.archivedAt;
@@ -237,6 +272,9 @@ async function plan(input: UpdaterInput): Promise<Planned> {
       ...(existing ? (restored ? { archivedAt: null, isActive: true } : {}) : { hargaBeli: cost, isActive: true }),
     };
 
+    // a category the product already had as an extra one keeps its position; the new ones are numbered below
+    const extraCategories = extraKeys.map((k) => ({ category: k, sortOrder: existing?.extraCategories.find((e) => e.category === k)?.sortOrder ?? NOT_NUMBERED }));
+    const removedExtras = (existing?.extraCategories ?? []).filter((e) => e.category !== category && !extraKeys.includes(e.category));
     let status: RowStatus = 'NEW';
     if (existing) {
       const priceChanged = existing.hargaAgen !== agentPrice || existing.commission !== commission;
@@ -245,7 +283,8 @@ async function plan(input: UpdaterInput): Promise<Planned> {
         (existing.description ?? null) !== data.description ||
         existing.category !== category ||
         existing.provider !== provider ||
-        (existing.kind ?? null) !== kind;
+        (existing.kind ?? null) !== kind ||
+        !sameCategories(existing.extraCategories, extraCategories);
       // the new position (sortOrder) is saved too, but renumbering alone is not reported as a change
       status = restored ? 'REACTIVATED' : priceChanged ? 'PRICE_CHANGED' : detailsChanged ? 'DETAILS_CHANGED' : 'UNCHANGED';
     }
@@ -254,9 +293,11 @@ async function plan(input: UpdaterInput): Promise<Planned> {
     if (needsCost) warnings.push('Produk baru: isi Harga Modal');
     else if (agentPrice <= cost) warnings.push(`Harga agen ${formatRp(agentPrice)} tidak di atas modal ${formatRp(cost)}`);
     else if (agentPrice - cost < commission) warnings.push(`Margin ${formatRp(agentPrice - cost)} lebih kecil dari komisi ${formatRp(commission)}`);
+    if (removedExtras.length && !restored) warnings.push(`Kategori tambahan dihapus: ${removedExtras.map((e) => labelOfCategoryKey(tile, e.category)).join(', ')}`);
     rows.push({ ...base, status, cost: cost || null, agentPrice, commission, kind, needsCost, warnings });
-    upserts.push({ existing, tile: tile.key, active: base.isActive, data });
+    upserts.push({ existing, tile: tile.key, active: base.isActive, data, extraCategories });
   }
+  for (const t of tiles) numberNewExtraCategories(upserts.filter((u) => u.tile === t.key));
 
   // one JENIS per category: the chip in the app carries one kind
   const kindsByCategory = new Map<string, Set<PackageKind>>();
@@ -407,14 +448,27 @@ export function buildTileTree(t: ProductTile, categories: TileCategory[]): Segme
   return { schemaVersion: 1, rootId: input.id, nodes } as SegmentTree;
 }
 
-/** Active packages (sorted) → tile categories in first-appearance order. */
-function groupCategories(t: ProductTile, pkgs: { category: string; hargaAgen: number; kind?: PackageKind | null }[], labels: Record<string, string>): TileCategory[] {
+/**
+ * Categories of a tile's active packages, by the lowest sortOrder in each; on a tie a main category
+ * comes before an extra one. Only main categories count for a category's JENIS.
+ */
+function groupCategories(
+  t: ProductTile,
+  pkgs: { category: string; sortOrder: number; hargaAgen: number; kind: PackageKind | null; extraCategories: ExtraCategory[] }[],
+  labels: Record<string, string>,
+): TileCategory[] {
+  const placements = pkgs
+    .flatMap((p) => [
+      { category: p.category, sortOrder: p.sortOrder, hargaAgen: p.hargaAgen, kind: p.kind, isExtra: false },
+      ...p.extraCategories.map((e) => ({ ...e, hargaAgen: p.hargaAgen, kind: null, isExtra: true })),
+    ])
+    .sort((a, b) => a.sortOrder - b.sortOrder || Number(a.isExtra) - Number(b.isExtra));
   const categories: TileCategory[] = [];
   const votes = new Map<string, Map<PackageKind, number>>();
-  for (const p of pkgs) {
+  for (const p of placements) {
     let c = categories.find((x) => x.key === p.category);
     if (!c) {
-      c = { key: p.category, label: labels[p.category] ?? categoryLabel(p.category.replace(`${t.key}_`, '').replace(/_/g, ' ')), count: 0, minPrice: p.hargaAgen, kind: null };
+      c = { key: p.category, label: labels[p.category] ?? labelOfCategoryKey(t, p.category), count: 0, minPrice: p.hargaAgen, kind: null };
       categories.push(c);
     }
     c.count++;
@@ -459,7 +513,7 @@ async function projectTiles(p: Planned) {
   for (const t of p.tiles) {
     const current = await prisma.package.findMany({
       where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true, archivedAt: null },
-      select: { code: true, category: true, hargaAgen: true, sortOrder: true, supplierName: true, kind: true },
+      select: { code: true, category: true, hargaAgen: true, sortOrder: true, supplierName: true, kind: true, ...includeExtraCategories },
     });
     const byCode = new Map(current.map((c) => [c.code, c]));
     for (const d of p.archive) byCode.delete(d.code);
@@ -469,9 +523,9 @@ async function projectTiles(p: Planned) {
         byCode.delete(u.data.code);
         continue;
       }
-      byCode.set(u.data.code, { code: u.data.code, category: u.data.category, hargaAgen: u.data.hargaAgen, sortOrder: u.data.sortOrder ?? 0, supplierName: u.data.supplierName ?? null, kind: (u.data.kind as PackageKind | null | undefined) ?? null });
+      byCode.set(u.data.code, { code: u.data.code, category: u.data.category, hargaAgen: u.data.hargaAgen, sortOrder: u.data.sortOrder ?? 0, supplierName: u.data.supplierName ?? null, kind: (u.data.kind as PackageKind | null | undefined) ?? null, extraCategories: u.extraCategories });
     }
-    const pkgs = [...byCode.values()].sort((a, b) => a.sortOrder - b.sortOrder);
+    const pkgs = [...byCode.values()];
     const segment = await prisma.segment.findUnique({ where: { slug: t.slug }, include: { publishedVersion: true } });
     const categories = groupCategories(t, pkgs, { ...publishedLabels(segment?.publishedVersion?.tree), ...p.categoryLabels });
     const errors = categories.length
@@ -521,7 +575,7 @@ async function syncTileSegment(adminId: string, t: ProductTile, categoryLabels: 
   const active = await prisma.package.findMany({
     where: { ...tileScope(t), supplierName: { in: MANAGED_SUPPLIERS }, isActive: true, archivedAt: null },
     orderBy: { sortOrder: 'asc' },
-    select: { category: true, hargaAgen: true, kind: true },
+    select: { category: true, sortOrder: true, hargaAgen: true, kind: true, ...includeExtraCategories },
   });
   const slug = t.slug;
   const tile = t.key;
@@ -583,8 +637,10 @@ export async function applyUpdate(adminId: string, input: UpdaterInput) {
   const tilesWithAktifProductsBefore = await tilesWithAktifProducts();
   await prisma.$transaction(async (tx) => {
     for (const u of p.upserts) {
-      if (u.existing) await tx.package.update({ where: { id: u.existing.id }, data: u.data });
-      else await tx.package.create({ data: u.data });
+      if (u.existing) {
+        const extraCategories = sameCategories(u.existing.extraCategories, u.extraCategories) ? undefined : { deleteMany: {}, create: u.extraCategories };
+        await tx.package.update({ where: { id: u.existing.id }, data: { ...u.data, extraCategories } });
+      } else await tx.package.create({ data: { ...u.data, extraCategories: { create: u.extraCategories } } });
     }
     if (p.archive.length) {
       await tx.package.updateMany({ where: { id: { in: p.archive.map((d) => d.id) } }, data: { archivedAt: new Date(), isActive: false } });
@@ -613,13 +669,6 @@ export async function currentRule(): Promise<PriceRule> {
   return { fixed: c?.productMarginFixed ?? 0, percent: c?.productMarginPercent ?? 0, roundTo: c?.productPriceRoundTo ?? 100 };
 }
 
-/** The tile a stored package belongs to (operator, else the longest tile key its category starts with). */
-export function tileOfPackage(p: { provider: Provider | null; category: string }): ProductTile | null {
-  if (p.provider) return PRODUCT_TILES[p.provider] ?? null;
-  const keys = Object.keys(PRODUCT_TILES).filter((k) => !PRODUCT_TILES[k].operator && p.category.startsWith(`${k}_`));
-  return keys.length ? PRODUCT_TILES[keys.sort((a, b) => b.length - a.length)[0]] : null;
-}
-
 /**
  * "Unduh CSV detail produk (tidak termasuk harga modal)": every OtomaX package that is not
  * archived, Aktif or not, in the Detail Produk upload format (OPERATOR = tile key, KATEGORI turns
@@ -628,10 +677,11 @@ export function tileOfPackage(p: { provider: Provider | null; category: string }
 export async function exportDetailProduk() {
   const pkgs = await prisma.package.findMany({
     where: { supplierName: MANAGED_SUPPLIER, archivedAt: null },
+    include: includeExtraCategories,
     // the app's order: an upload numbers each tile's rows 1, 2, 3… in file order
     orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
   });
-  const byTile = new Map<string, { tile: ProductTile; pkgs: Package[] }>();
+  const byTile = new Map<string, { tile: ProductTile; pkgs: PackageWithExtras[] }>();
   for (const p of pkgs) {
     const tile = tileOfPackage(p);
     if (!tile) continue;
@@ -644,7 +694,7 @@ export async function exportDetailProduk() {
   const labelsBySlug = new Map(segments.map((sg) => [sg.slug, publishedLabels(sg.publishedVersion?.tree)]));
   const kategoriOf = (tile: ProductTile, category: string) => {
     const label = labelsBySlug.get(tile.slug)?.[category];
-    return label && categoryKey(tile.key, label) === category ? label : category.slice(tile.key.length + 1).replace(/_/g, ' ');
+    return label && !label.includes(KATEGORI_SEPARATOR) && categoryKey(tile.key, label) === category ? label : category.slice(tile.key.length + 1).replace(/_/g, ' ');
   };
   const rows = [];
   for (const { tile, pkgs: tilePkgs } of byTile.values()) for (const p of tilePkgs) {
@@ -652,7 +702,7 @@ export async function exportDetailProduk() {
       operator: tile.key,
       code: p.code,
       name: p.name,
-      category: kategoriOf(tile, p.category),
+      category: [p.category, ...p.extraCategories.map((e) => e.category)].map((c) => kategoriOf(tile, c)).join(` ${KATEGORI_SEPARATOR} `),
       description: p.description ?? '',
       hargaAgen: p.hargaAgen,
       commission: p.commission,

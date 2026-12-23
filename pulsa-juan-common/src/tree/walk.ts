@@ -41,15 +41,30 @@ export function isPriceable(node: TreeNode): boolean {
   return PRICEABLE_TYPES.includes(node.type);
 }
 
+/** Position of a package in `category`, its main or an extra one; null when the package is not in it. */
+export function sortOrderInCategory(p: Pick<PackagePublic, 'category' | 'extraCategories' | 'sortOrder'>, category: string): number | null {
+  if (p.category === category) return p.sortOrder;
+  return p.extraCategories?.find((e) => e.category === category)?.sortOrder ?? null;
+}
+
+/** Packages that have `category` as their main or an extra one, sorted by their position in it, then cheapest first. */
+export function packagesInCategory(packages: Record<string, PackagePublic>, category: string): PackagePublic[] {
+  return Object.values(packages)
+    .flatMap((p) => {
+      const sortOrder = sortOrderInCategory(p, category);
+      return sortOrder === null ? [] : [{ p, sortOrder }];
+    })
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.p.hargaAgen - b.p.hargaAgen)
+    .map(({ p }) => p);
+}
+
 /** Ordered, active package ids a PackagesList node shows. */
 export function resolvePackageIds(node: PackagesList, packages: Record<string, PackagePublic>): string[] {
   if (node.source.kind === 'IDS') {
     return node.source.packageIds.filter((id) => packages[id]?.isActive);
   }
-  const category = node.source.category;
-  return Object.values(packages)
-    .filter((p) => p.category === category && p.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.hargaAgen - b.hargaAgen)
+  return packagesInCategory(packages, node.source.category)
+    .filter((p) => p.isActive)
     .map((p) => p.id);
 }
 
@@ -62,10 +77,7 @@ export function listedPackageIds(node: PackagesList, packages: Record<string, Pa
   const all =
     node.source.kind === 'IDS'
       ? node.source.packageIds.filter((id) => packages[id])
-      : Object.values(packages)
-          .filter((p) => p.category === (node.source as { category: string }).category)
-          .sort((a, b) => a.sortOrder - b.sortOrder || a.hargaAgen - b.hargaAgen)
-          .map((p) => p.id);
+      : packagesInCategory(packages, node.source.category).map((p) => p.id);
   return [...all.filter((id) => packages[id].isActive), ...all.filter((id) => !packages[id].isActive)];
 }
 
